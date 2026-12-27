@@ -8,7 +8,7 @@
   <p>西南交通大学公共思政课刷题工具</p>
 
   <a href="https://stardreamaurona.github.io/StudyQuiz/?s=Ma">
-    <img alt="在线刷题" src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E8%AE%BF%E9%97%AE_%C2%B7_study.b1ank.cn-18181b?style=for-the-badge" />
+    <img alt="在线刷题" src="https://img.shields.io/static/v1?label=%E5%9C%A8%E7%BA%BF%E8%AE%BF%E9%97%AE&amp;message=stardreamaurona.github.io%2FStudyQuiz&amp;color=18181b&amp;labelColor=18181b&amp;style=for-the-badge" />
   </a>
 </div>
 
