@@ -32,8 +32,8 @@ as $$
 declare
     uid uuid := auth.uid();
 begin
-    if uid is null or uid <> p_user_id then raise exception 'account mismatch'; end if;
-    if jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) > 150 then
+    if uid is null or uid is distinct from p_user_id then raise exception 'account mismatch'; end if;
+    if jsonb_typeof(p_rows) is distinct from 'array' or jsonb_array_length(p_rows) > 150 then
         raise exception 'invalid record batch';
     end if;
     insert into public.studyquiz_records as dest
@@ -48,3 +48,5 @@ end;
 $$;
 revoke all on function public.studyquiz_merge_records(uuid,jsonb) from public, anon;
 grant execute on function public.studyquiz_merge_records(uuid,jsonb) to authenticated;
+
+create index if not exists studyquiz_records_user_updated_idx on public.studyquiz_records (user_id, updated_at);

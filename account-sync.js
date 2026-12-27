@@ -20,10 +20,18 @@ function sqFlatten(k,raw) {
     if (depth===0) result.set(JSON.stringify([k]),data);
     else if (sqObject(data)) Object.entries(data).forEach(([a,v])=>{
         if(!sqSegment(a))return;
-        if(depth===1)result.set(JSON.stringify([k,a]),v);
+        if(depth===1)result.set(JSON.stringify([k,a]),k==='study_quiz_ma_exam_history_v1' ? sqCompactExam(v) : v);
         else if(sqObject(v))Object.entries(v).forEach(([b,w])=>{if(sqSegment(b))result.set(JSON.stringify([k,a,b]),w);});
     });
     return result;
+}
+function sqCompactExam(record) {
+    if(!sqObject(record))return record;
+    // Exam questions/choices stay in the versioned, public GitHub question bank.
+    const ids=Array.isArray(record.ids)?record.ids:Array.isArray(record.paper)?record.paper.map(q=>q.id):null;
+    if(!ids)return null;
+    return {id:record.id,subject:record.subject||'Ma',version:record.version,
+        startedAt:record.startedAt||null,submittedAt:record.submittedAt||null,ids,answers:record.answers,summary:record.summary};
 }
 function sqPath(key) {
     const p=sqParse(key,null);
@@ -38,7 +46,7 @@ function sqWrite(ctx,k,raw) {
 function sqMetaKey(ctx){return 'studyquiz:sync:meta:'+ctx.uid;}
 function sqReadMeta(uid){
     const m=sqParse(sqNative.getItem('studyquiz:sync:meta:'+uid),{})||{};
-    return {versions:sqObject(m.versions)?m.versions:{},pending:sqObject(m.pending)?m.pending:{},last:Number(m.last)||0,imported:m.imported===true};
+    return {versions:sqObject(m.versions)?m.versions:{},pending:sqObject(m.pending)?m.pending:{},last:Number(m.last)||0,imported:m.imported===true,pullWatermark:typeof m.pullWatermark==='string'?m.pullWatermark:null};
 }
 function sqPersist(ctx){
     try{sqNative.setItem(sqMetaKey(ctx),JSON.stringify(ctx.meta));return true;}
@@ -147,20 +155,27 @@ async function sqFlush(ctx) {
         sqPersist(ctx);
     }
 }
-async function sqPull(ctx){
-    let changed=false;
+async function sqPull(ctx,forceFull=false){
+    let changed=false, newest=ctx.meta.pullWatermark;
+    const prior=Date.parse(ctx.meta.pullWatermark||'');
+    // Small overlap tolerates concurrent updates and equal server timestamps; version merges are idempotent.
+    const from=!forceFull && Number.isFinite(prior)?new Date(prior-60000).toISOString():null;
     for(let offset=0;;offset+=500){
         if(sqContext!==ctx)throw Error('账号已切换');
-        const {data,error}=await sqClient.from('studyquiz_records').select('record_key,payload,deleted,client_clock,writer')
-          .eq('user_id',ctx.uid).order('record_key',{ascending:true}).range(offset,offset+499);
+        let query=sqClient.from('studyquiz_records').select('record_key,payload,deleted,client_clock,writer,updated_at').eq('user_id',ctx.uid);
+        if(from)query=query.gte('updated_at',from);
+        const {data,error}=await query.order('record_key',{ascending:true}).range(offset,offset+499);
         if(error)throw error;
         if(sqContext!==ctx)throw Error('账号已切换');
+        for(const row of (data||[]))if(row.updated_at&&(!newest||Date.parse(row.updated_at)>Date.parse(newest)))newest=row.updated_at;
         changed=sqApplyRows(ctx,data||[])||changed;
         if(!data||data.length<500)break;
     }
+    ctx.meta.pullWatermark=newest;
+    sqPersist(ctx);
     return changed;
 }
-async function sqSync(){
+async function sqSync(forceFull=false){
     const ctx=sqContext;
     if(!ctx||!sqClient)return false;
     if(ctx.running)return ctx.running;
@@ -168,7 +183,7 @@ async function sqSync(){
         try{
             sqSetStatus('正在同步…');
             await sqFlush(ctx);
-            let changed=await sqPull(ctx);
+            let changed=await sqPull(ctx,forceFull||ctx.initialPull===true);
             if(ctx.wantImport){ctx.wantImport=false;changed=sqImportGuest(ctx)||changed;await sqFlush(ctx);}
             if(sqContext===ctx){
                 if((changed||ctx.initialPull)&&typeof refreshAccountData==='function')refreshAccountData(ctx.initialPull===true);
@@ -230,8 +245,31 @@ async function sqAuthAction(kind){
         if(result.data.session){
             await sqActivate(result.data.session,sqImportRequested);
             sqMessage('登录成功，跨设备记录已开始同步。');
-        }else sqMessage('注册申请已发送，请到邮箱确认后返回登录。');
+        }else {
+            const verify=document.getElementById('accountVerifyArea');if(verify)verify.hidden=false;
+            sqMessage('请查收确认邮件，点击确认后返回本站登录。如果验证后跳转到其他地址，仍可返回本站；也可粘贴未使用的确认链接直接确认。');
+        }
     }catch(e){sqMessage(e.message||'登录失败');}
+    finally{sqAuthBusy=false;}
+}
+async function sqVerifyLink(){
+    if(!sqClient||sqAuthBusy)return;
+    const input=document.getElementById('accountVerifyLink');
+    let url;
+    try{
+        url=new URL(input.value.trim());
+        if(url.origin!==new URL(window.STUDYQUIZ_SUPABASE.url).origin||url.pathname!=='/auth/v1/verify')throw Error('仅接受本网站的 Supabase 邮件确认链接');
+        const token=url.searchParams.get('token')||url.searchParams.get('token_hash');
+        const type=url.searchParams.get('type');
+        if(!token||!['signup','email'].includes(type))throw Error('该链接不是有效的注册确认链接');
+        sqAuthBusy=true;sqMessage('正在验证邮箱…');
+        sqImportRequested=document.getElementById('accountImportGuest').checked;
+        const result=await sqClient.auth.verifyOtp({token_hash:token,type:'email'});
+        if(result.error)throw result.error;
+        input.value='';
+        if(result.data.session)await sqActivate(result.data.session,sqImportRequested);
+        sqMessage('邮箱已确认，可以登录。');
+    }catch(e){sqMessage(e.message||'确认失败，请返回邮箱检查链接。');}
     finally{sqAuthBusy=false;}
 }
 async function sqLogout(){

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>思政刷题 - study.b1ank.cn</title>
+<title>StudyQuiz · 个人思政刷题</title>
 <script>
 (function() {
     try {
@@ -1440,20 +1440,13 @@ footer .container {
             <div class="container">
                 <p class="footer-night-whisper" id="nightWhisper" style="display:none;"></p>
                 <div class="footer-feedback-wrap">
-                    <button type="button" class="footer-feedback-btn" onclick="openFeedbackModal()">问题反馈 / 资料提交</button>
+                    <a href="https://github.com/StarDreamAurona/StudyQuiz/issues" target="_blank" rel="noopener noreferrer" class="footer-feedback-btn">问题反馈</a>
                     <span class="beian-separator">·</span>
                     <button type="button" class="footer-feedback-btn" id="themeToggleBtn" onclick="toggleTheme()">切换深色</button>
                     <span class="beian-separator">·</span>
-                    <a href="https://github.com/B1AnKAlpha/StudyQuiz" target="_blank" rel="noopener noreferrer" class="footer-feedback-btn footer-github-link" aria-label="GitHub 仓库"><svg class="footer-github-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+                    <a href="https://github.com/StarDreamAurona/StudyQuiz" target="_blank" rel="noopener noreferrer" class="footer-feedback-btn footer-github-link" aria-label="GitHub 仓库"><svg class="footer-github-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
                 </div>
-                <p class="footer-copyright">© 2026 Peihao Yu. All rights reserved.</p>
-                <div class="footer-beian">
-                    <a href="https://beian.mps.gov.cn/#/query/webSearch?code=12011402001664" rel="noreferrer" target="_blank">
-                        <img src="/备案图标.png" alt="备案图标" class="beian-icon">津公网安备12011402001664号
-                    </a>
-                    <span class="beian-separator">|</span>
-                    <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">津ICP备2026001379号-1</a>
-                </div>
+                <p class="footer-copyright">基于 Peihao Yu 的 <a href="https://github.com/B1AnKAlpha/StudyQuiz" target="_blank" rel="noopener noreferrer">StudyQuiz</a>（MIT License） · 个人学习版</p>
             </div>
         </footer>
     </div>
@@ -1569,7 +1562,7 @@ footer .container {
             <button type="button" class="modal-close" aria-label="关闭" onclick="closeAccountModal()">×</button>
         </div>
         <div id="accountGuest">
-            <p class="account-message">登录后跨设备同步学习、练习、错题本和每次考试记录。</p>
+            <p class="account-message">登录后跨设备同步学习、练习、错题本和每次考试记录。首次注册请使用 Supabase 组织成员邮箱。</p>
             <form onsubmit="event.preventDefault();sqAuthAction('login')">
                 <div class="account-fields">
                     <label>邮箱<input type="email" id="accountEmail" autocomplete="email" required placeholder="请输入邮箱"></label>
@@ -1578,16 +1571,20 @@ footer .container {
                 <label class="checkbox-label"><input type="checkbox" id="accountImportGuest" checked>首次登录合并本机游客记录</label>
                 <div class="account-actions"><button type="button" class="btn-outline" onclick="sqAuthAction('signup')">注册</button><button type="submit" class="btn-outline primary">登录</button></div>
             </form>
+            <div id="accountVerifyArea" hidden class="account-fields">
+                <label>邮件确认链接（若验证页面未能返回本站，可粘贴原始链接）<input type="url" id="accountVerifyLink" autocomplete="off" placeholder="https://…"></label>
+                <button type="button" class="btn-outline" onclick="sqVerifyLink()">确认邮箱</button>
+            </div>
         </div>
         <div id="accountSigned" hidden>
             <p id="accountEmailLabel"></p>
             <div id="accountSummary" class="account-summary"></div>
-            <div class="account-actions"><button type="button" class="btn-outline" onclick="sqLogout()">退出登录</button><button type="button" class="btn-outline primary" onclick="sqSync()">立即同步</button></div>
+            <div class="account-actions"><button type="button" class="btn-outline" onclick="sqLogout()">退出登录</button><button type="button" class="btn-outline primary" onclick="sqSync(true)">立即同步</button></div>
         </div>
         <div id="accountSyncStatus" role="status"></div><div id="accountMessage" class="account-message" role="status"></div>
     </div>
 </div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0"></script>
 <script src="account-config.js"></script>
 <script src="account-sync.js"></script>
 
@@ -1647,7 +1644,7 @@ function refreshAccountData(resetProgress) {
     state.answers=savedAnswers;
     if(resetProgress){
         state.wbAnswers={};state.wbPracticing=false;state.typeFilter='all';
-        examScreen='current';examReviewSession=null;
+        examReviewSequence++;examScreen='current';examReviewSession=null;
     }
     examSession=null;
     if(examReadySubject!==state.subject||!state.allQuestions.length)return;
@@ -1680,26 +1677,8 @@ function getVisitorId() {
     }
 }
 
-function trackEvent(event, subject, detail) {
-    try {
-        if (window.location.protocol === 'file:') return;
-        const payload = JSON.stringify({
-            vid: getVisitorId(),
-            event: event,
-            subject: subject || state.subject,
-            detail: detail || ''
-        });
-        if (typeof fetch === 'function') {
-            fetch('/quiz/api/event', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: payload,
-                keepalive: true
-            }).catch(() => {});
-        } else if (navigator.sendBeacon) {
-            navigator.sendBeacon('/quiz/api/event', new Blob([payload], { type: 'application/json' }));
-        }
-    } catch (e) {}
+function trackEvent() {
+    // Personal static site: no analytics or third-party event tracking.
 }
 
 const state = {
@@ -4394,6 +4373,8 @@ const EXAM_ARCHIVE_KEY = 'study_quiz_ma_exam_history_v1';
 let examScreen = 'current';
 let examReviewSession = null;
 let examHistoryNotice = '';
+let examReviewSequence = 0;
+const examVersionCache = new Map();
 function quizRecordId() {
     return (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
         ? crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) + '-' + Math.random().toString(36).slice(2);
@@ -4412,11 +4393,7 @@ function examArchive(ex) {
         const record = {
             id: ex.id, subject: 'Ma', version: DATA_VERSION,
             startedAt: ex.startedAt || null, submittedAt: ex.submittedAt || null,
-            paper: ex.paper.map(q => ({
-                id: q.id, chapter: q.chapter, type: q.type, question: q.question,
-                options: q.options ? q.options.map(o => ({ label:o.label, text:o.text })) : undefined,
-                answers: q.answers.slice()
-            })),
+            ids: ex.paper.map(q => q.id),
             answers: ex.answers, summary: examSummary(ex)
         };
         hist[record.id] = record;
@@ -4429,28 +4406,62 @@ function examArchive(ex) {
     }
 }
 function examShowHistory() {
+    examReviewSequence++;
     examScreen = 'history';
     examReviewSession = null;
     renderExam();
     document.getElementById('examPage')?.scrollIntoView({ block:'start' });
 }
 function examReturnCurrent() {
+    examReviewSequence++;
     examScreen = 'current';
     examReviewSession = null;
     renderExam();
 }
-function examReviewByIndex(i) {
-    const records = examHistoryList();
-    const record = records[i];
+async function examPaperFromRecord(record) {
+    if (Array.isArray(record.paper) && record.paper.length === EXAM_SIZE) return record.paper;
+    const version = String(record.version || '');
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(version) || !Array.isArray(record.ids)) throw new Error('题库版本或试卷记录不完整');
+    let bank = examVersionCache.get(version);
+    if (!bank) {
+        try {
+            const response = await fetch('data/exam-versions/' + encodeURIComponent(version) + '.json', {cache:'force-cache'});
+            if (!response.ok) throw new Error('历史题库不可用');
+            const data = await response.json();
+            bank = Array.isArray(data) ? data : data.questions;
+            if (!Array.isArray(bank)) throw new Error('历史题库格式不正确');
+            examVersionCache.set(version, bank);
+        } catch (e) {
+            if (version !== DATA_VERSION || examReadySubject !== 'Ma') throw e;
+            bank = state.allQuestions;
+        }
+    }
+    const byId = new Map(bank.map(q => [q.id,q]));
+    const paper = record.ids.map(id => byId.get(id));
+    if (paper.length !== EXAM_SIZE || paper.some(q => !q)) throw new Error('本次试卷部分题号无法在历史题库中找到');
+    return paper;
+}
+async function examReviewByIndex(i) {
+    const record = examHistoryList()[i];
     if (!record) return;
-    examReviewSession = { ...record, index: 0, submitted: true };
-    examScreen = 'review';
-    renderExam();
-    document.getElementById('examPage')?.scrollIntoView({ block:'start' });
+    const sequence = ++examReviewSequence;
+    const root = document.getElementById('examContent');
+    if (root) root.innerHTML = '<div class="exam-toolbar"><strong>正在读取历史试卷…</strong><button type="button" class="btn-outline" onclick="examShowHistory()">返回考试记录</button></div>';
+    try {
+        const paper = await examPaperFromRecord(record);
+        if (sequence !== examReviewSequence || state.page !== 'exam') return;
+        examReviewSession = { ...record, paper, index: 0, submitted: true };
+        examScreen = 'review';
+        renderExam();
+        document.getElementById('examPage')?.scrollIntoView({ block:'start' });
+    } catch (e) {
+        if (sequence !== examReviewSequence) return;
+        if (root) root.innerHTML = '<p class="exam-history-warning">暂时无法读取历史题库。成绩及作答记录仍保留。</p><button type="button" class="btn-outline" onclick="examShowHistory()">返回考试记录</button>';
+    }
 }
 function examHistoryList() {
-    return Object.values(examReadHistory()).filter(r => r && Array.isArray(r.paper) && r.paper.length === EXAM_SIZE &&
-        r.answers && r.summary && typeof r.summary.correct === 'number')
+    return Object.values(examReadHistory()).filter(r => r && ((Array.isArray(r.paper) && r.paper.length === EXAM_SIZE) ||
+        (Array.isArray(r.ids) && r.ids.length === EXAM_SIZE)) && r.answers && r.summary && typeof r.summary.correct === 'number')
         .sort((a,b) => (b.submittedAt || 0) - (a.submittedAt || 0));
 }
 function examDateLabel(record) {
@@ -4600,7 +4611,7 @@ function renderExam() {
     const ex = examCurrentView(), q = ex.paper[ex.index], userAns = ex.answers[q.id];
     const answered = ex.paper.filter(q => examHasAnswer(ex.answers[q.id])).length;
     const submitted = ex.submitted;
-    const summary = submitted ? examSummary(ex) : null;
+    const summary = submitted ? (examScreen === 'review' && ex.summary ? ex.summary : examSummary(ex)) : null;
     const opts = q.type === 'judge'
         ? [{label:'A', value:'正确', text:'正确'}, {label:'B', value:'错误', text:'错误'}]
         : q.options.map(o => ({label:o.label, value:o.label, text:o.text}));
@@ -4694,22 +4705,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     updateNightWhisper();
     setInterval(updateNightWhisper, 5 * 60 * 1000);
     printConsoleEasterEgg();
-    syncServerAnswerCount();
     switchSubject(resolveInitialSubject(), true);
     sqInit();
-    try {
-        const params = new URLSearchParams(window.location.search);
-        const syncCode = params.get('sync');
-        if (syncCode) {
-            loadAnnouncement();
-            restoreByCode(syncCode, true);
-        } else {
-            const [hasNotice] = await Promise.all([checkDirectNotice(), loadAnnouncement()]);
-            if (!hasNotice && !quizStorage.getItem(getAnnSeenKey())) {
-                setTimeout(openFeedbackModal, 350);
-            }
-        }
-    } catch (e) {}
 });
 </script>
 </body>

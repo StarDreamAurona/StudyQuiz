@@ -1,15 +1,20 @@
-# Account sync setup
+# 账号与最小云同步
 
-The existing `main` branch remains deployed until configuration is complete. This branch contains the account UI and local/cloud merge logic.
+## 当前部署
 
-1. Create a Supabase project in the desired organization/region.
-2. Apply `supabase/studyquiz.sql` as a database migration. It enables RLS and limits every record and merge RPC to the authenticated owner.
-3. Enable email/password authentication, and configure the Site URL and allowed redirect URL to `https://stardreamaurona.github.io/StudyQuiz/` (including the query parameter if the provider requires it).
-4. Fill `account-config.js` with the project URL and **publishable key only**. Never place a service-role key, secret key, or database password in this public repository.
-5. Test login, registration, two distinct accounts, two devices, offline edits, incorrect-answer tombstones, and completed-exam history. Merge into main only after verification.
+- 前端：[GitHub Pages](https://stardreamaurona.github.io/StudyQuiz/?s=Ma)。
+- Auth：Supabase 邮箱/密码；使用项目所属组织成员邮箱注册。若邮件确认后跳转不在本站，返回本站登录；也可以在注册面板粘贴未使用的原始确认链接。
+- 数据库：`public.studyquiz_records`。每个用户每条记录独立存储，以 `user_id, record_key` 为主键；启用行级权限（RLS），仅认证用户可访问自己的数据。RPC 仅接受该账号自己的记录，使用版本戳合并不同设备的更改。
+- 云端最小数据：账号凭据由 Supabase Auth 管理；仅同步学习/练习进度、每题查看或最近作答状态、错题本（含删除标记）、当前考试题号/作答及历史考试题号/答案/成绩/时间。不上传整个题库、题目正文、网页或样式。游客数据本机保存。旧考试记录上传前会自动剥离题干和选项。
+- 静态历史题库：`data/exam-versions/<DATA_VERSION>.json`。修改马原题库时请保留旧版本文件并创建新版本，以保证历次试卷可以回看。
 
-## Data model
+## 开发与重新部署
 
-Records are synchronized independently per question, mode, or exam ID. Each record has an owner and monotonic client timestamp, including tombstones for deletions. Completed exams store immutable full trial snapshots so another attempt or question-bank update cannot replace them. Guests can continue with local-only data; first account login optionally imports missing guest records without overwriting existing cloud values.
+1. 在自己的 Supabase 项目应用 [数据库迁移](supabase/studyquiz.sql)。
+2. 填写 `account-config.js` 中的项目地址及 **publishable key**（公开客户端密钥），不要提交 service-role/secret key、数据库密码或个人账号密码。
+3. 项目默认启用邮箱/密码认证。默认邮件服务只向组织成员发送确认邮件；如需对外开放注册，应配置自有 SMTP，并将站点 URL/允许跳转地址设置为实际部署 URL。
+4. 启动静态页面或部署到 GitHub Pages。登录后选择“立即同步”可强制上传、拉取；平时会自动同步。
 
-This feature uses the existing site's data format. Since it is a static site, the database must be configured before cross-device synchronization is available.
+## 测试
+
+权限和合并规则在数据库事务中验证，测试数据全部回滚：同账号读写、跨账号隔离、删除标记防止旧数据恢复、考试记录独立追加。客户端保留离线同步队列，登录后可合并旧游客记录。

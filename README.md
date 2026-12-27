@@ -5,12 +5,28 @@
     <img alt="StudyQuiz" src="assets/title-light.svg" width="200" />
   </picture>
 
-  <p>西南交通大学公共思政课刷题工具</p>
+  <p>西南交通大学公共思政课刷题工具 · 个人学习版</p>
 
-  <a href="https://study.b1ank.cn/quiz/">
-    <img alt="在线访问" src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E8%AE%BF%E9%97%AE_%C2%B7_study.b1ank.cn-18181b?style=for-the-badge" />
+  <a href="https://stardreamaurona.github.io/StudyQuiz/?s=Ma">
+    <img alt="在线刷题" src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E8%AE%BF%E9%97%AE_%C2%B7_study.b1ank.cn-18181b?style=for-the-badge" />
   </a>
 </div>
+
+## 在线使用
+
+[打开马原学习、练习与模拟考试](https://stardreamaurona.github.io/StudyQuiz/?s=Ma)。
+
+- **学习与练习：** 按章节学习、做题与查看正误；点击当前题号可直接跳题，点击总题数可打开答题卡。
+- **错题本：** 自动收集错题，支持筛选、重刷和移除。
+- **马原模拟考试：** 固定抽取30道单选、10道多选、10道判断，题目不重复，8章全部覆盖，每章6～7题。答满50题提交后显示总成绩、按题型统计和逐题正误。
+- **考试记录：** 保存历次考试的提交时间、成绩、抽题题号及作答；可以回看完整试卷，不会被新考试覆盖。未交卷试卷亦可续做。
+- **账号同步：** 使用邮箱和密码注册/登录，同步学习位置、已学与已练题目、练习答案、错题本及考试记录。游客模式仍可使用，首次登录可合并本设备已有记录。
+
+## 存储与隐私
+
+本站采用 GitHub Pages 静态托管，题库、页面、样式、历史题库版本均在本仓库，无需数据库提供题目内容。Supabase 仅用于账号认证及用户必须跨设备同步的数据；每个账号只能读取和修改自己的记录。考试云端记录仅保存题号、题库版本、作答、时间与判分结果，题干和选项从静态历史题库读取。未登录时数据只保存在浏览器本机；断网时已保存的操作会在联网后补同步。
+
+默认邮件服务用于个人使用，首次注册请使用 Supabase 项目所属组织的成员邮箱；确认邮箱后回本站登录即可。配置说明见 [ACCOUNT_SYNC.md](ACCOUNT_SYNC.md)。
 
 ## 题库
 
@@ -27,7 +43,7 @@
 ## 本地运行
 
 ```bash
-git clone https://github.com/B1AnKAlpha/StudyQuiz.git
+git clone https://github.com/StarDreamAurona/StudyQuiz.git
 cd StudyQuiz
 python -m http.server 8000
 ```
@@ -58,6 +74,10 @@ python -m http.server 8000
 ```
 
 `type` 支持 `single`、`multi`、`judge`、`fill`（后两者无 `options`）。增删科目修改 `index.html` 顶部的 `SUBJECTS` 即可。
+
+## 来源与许可
+
+本项目 Fork 自 [B1AnKAlpha/StudyQuiz](https://github.com/B1AnKAlpha/StudyQuiz)，保留原项目题库和 MIT 许可，在此基础上增加马原考试、考试历史和个人账号同步功能。
 
 ## License
 
