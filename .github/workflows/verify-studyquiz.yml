@@ -59,6 +59,67 @@ jobs:
             await page.locator('#accountModal').getByRole('button',{name:'登录',exact:true}).click();
             await page.waitForFunction(()=>!sqAuthBusy&&document.getElementById('accountMessage').textContent!=='处理中…');
             assert.equal(await page.evaluate(()=>sqContext),null);
+
+            await page.locator('#modeStudyBtn').click();
+            await page.waitForFunction(()=>state.chapters.length===8&&state.viewQuestions.length>0);
+            const chapter3=await page.evaluate(()=>state.chapters[3]);
+            const chooseChapter=async (pg,idx)=>{await pg.locator('#chapterTrigger').click();await pg.locator('#pickerList .picker-item').nth(idx).click();};
+            await chooseChapter(page,3);
+            await page.evaluate(()=>commitInlineJump('quiz','34'));
+            const studyQ=await page.evaluate(()=>state.viewQuestions[33].id);
+            assert.equal(await page.evaluate(()=>state.index),33);
+            assert.equal(await page.evaluate(id=>!!quizStudiedRecords()[id],studyQ),true);
+            assert.equal(await page.evaluate(()=>!!quizStudiedRecords()[state.viewQuestions[32].id]),false);
+            await page.locator('#quizNumText .num-total-btn').click();
+            assert.ok(await page.locator('#sheetGrid .qgrid-cell').nth(33).evaluate(el=>el.classList.contains('is-studied')));
+            assert.ok(!(await page.locator('#sheetGrid .qgrid-cell').nth(32).evaluate(el=>el.classList.contains('is-studied'))));
+            await page.evaluate(()=>closeSheetModal());
+            await chooseChapter(page,1);
+            await page.evaluate(()=>commitInlineJump('quiz','8'));
+            await chooseChapter(page,3);
+            assert.equal(await page.evaluate(()=>state.index),33);
+            await page.locator('#modePracticeBtn').click();
+            assert.equal(await page.evaluate(()=>state.index),0);
+            await page.evaluate(()=>commitInlineJump('quiz','12'));
+            await page.evaluate(()=>{
+              const q=state.viewQuestions[state.index];
+              if(q.type==='multi'){for(const a of q.answers)onSelectOption(a);submitAnswer();}
+              else if(q.type==='single'||q.type==='judge')onSelectOption(q.answers[0]);
+              else throw Error('Unexpected question type');
+            });
+            assert.equal(await page.evaluate(()=>getQuizQuestionStatus(state.viewQuestions[state.index].id)),true);
+            await page.locator('#modeStudyBtn').click();
+            assert.equal(await page.evaluate(()=>state.index),33);
+            const rows=await page.evaluate(()=>{
+              let clock=10000;const output=[];
+              for(const k of Object.keys(SQ_SYNC_SHAPES))for(const [record_key,payload] of sqFlatten(k,quizStorage.getItem(k)))
+                output.push({record_key,payload,deleted:false,client_clock:++clock,writer:'qa-browser-1'});
+              return output;
+            });
+            assert.ok(rows.some(r=>r.record_key.includes('study_quiz_chapter_progress_v1')));
+            // Transfer serialized sync rows into an independent browser context, with no real user data.
+            const mobile=await browser.newPage({viewport:{width:390,height:844}});
+            mobile.on('pageerror',error=>errors.push(error.message));
+            await mobile.goto('http://127.0.0.1:8030/?s=Ma');
+            await mobile.waitForFunction(()=>state.chapters.length===8&&examReadySubject==='Ma');
+            await mobile.evaluate(records=>{
+              sqClient=null;
+              sqContext={uid:'qa-offline-2',email:'qa@example.invalid',meta:sqReadMeta('qa-offline-2'),initialPull:false,running:null};
+              sqApplyRows(sqContext,records);
+              refreshAccountData(true);
+            },rows);
+            assert.equal(await mobile.evaluate(()=>state.mode),'study');
+            assert.equal(await mobile.evaluate(()=>state.chapter),chapter3);
+            assert.equal(await mobile.evaluate(()=>state.index),33);
+            await chooseChapter(mobile,1);
+            assert.equal(await mobile.evaluate(()=>state.index),7);
+            await chooseChapter(mobile,3);
+            assert.equal(await mobile.evaluate(()=>state.index),33);
+            await mobile.locator('#modePracticeBtn').click();
+            assert.equal(await mobile.evaluate(()=>state.index),11);
+            assert.equal(await mobile.evaluate(()=>getQuizQuestionStatus(state.viewQuestions[state.index].id)),true);
+            await mobile.close();
+            console.log('PASS: independent chapter/mode checkpoints, study grid, practice result, cross-browser sync-row import.');
             assert.deepEqual(errors,[]);
             console.log('PASS: mobile UI, 50-question exam, compact archive, historical review, Auth endpoint, unauthenticated access, login error handling.');
           }finally{await browser.close();}

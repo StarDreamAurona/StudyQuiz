@@ -1047,6 +1047,16 @@ footer .container {
 }
 .qgrid-cell.is-cur.is-ok { color: var(--ok-ink); }
 .qgrid-cell.is-cur.is-err { color: var(--err-ink); }
+.qgrid-cell.is-studied { position:relative; }
+.qgrid-cell.is-studied::after,.learn-dot { display:inline-block; width:6px; height:6px; border-radius:50%; background:#3b82f6; }
+.qgrid-cell.is-studied::after { content:''; position:absolute; bottom:4px; right:4px; }
+.qgrid-cell.is-studied:not(.is-ok):not(.is-err) { background:rgba(59,130,246,.11); }
+.quiz-sheet-legend { display:flex; flex-wrap:wrap; align-items:center; gap:5px 12px; font-size:12px; }
+.quiz-completion { display:flex; align-items:center; flex-wrap:wrap; gap:5px 10px; color:var(--muted); font-size:12px; margin:0 0 12px; }
+.quiz-completion .quiz-counts { margin-left:auto; font-variant-numeric:tabular-nums; }
+.quiz-learned { color:#3b82f6; font-weight:600; }
+.legend-ok { color:var(--ok-ink); }
+.legend-err { color:var(--err-ink); }
 .qgrid.qgrid-m500 {
     grid-template-columns: repeat(15, 1fr);
     gap: 4px;
@@ -1586,7 +1596,7 @@ footer .container {
 </div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0"></script>
 <script src="account-config.js"></script>
-<script src="account-sync.js"></script>
+<script src="account-sync.js?v=20261227-resume"></script>
 
 <script>
 const DATA_VERSION = '20261226g';
@@ -1602,6 +1612,7 @@ const VISITOR_ID_KEY = 'study_quiz_vid_v1';
 const PROGRESS_STORAGE_KEY = 'study_quiz_progress_v1';
 const ANSWER_HISTORY_KEY = 'study_quiz_history_v1';
 const MODE_PROGRESS_KEY = 'study_quiz_mode_progress_v1';
+const CHAPTER_PROGRESS_KEY = 'study_quiz_chapter_progress_v1';
 const PRACTICE_RECORDS_KEY = 'study_quiz_practice_answers_v1';
 const STUDIED_KEY = 'study_quiz_studied_v1';
 function quizReadObject(key) {
@@ -1619,6 +1630,7 @@ function quizSavePracticeRecord(q,rec,context) {
         quizStorage.setItem(PRACTICE_RECORDS_KEY,JSON.stringify(all));
     }catch(e){console.warn('保存练习记录失败',e);}
 }
+function quizStudiedRecords(code=state.subject) { return quizReadObject(STUDIED_KEY)[code]||{}; }
 function quizMarkStudied(q) {
     try {
         const all=quizReadObject(STUDIED_KEY);
@@ -1649,7 +1661,7 @@ function refreshAccountData(resetProgress) {
     examSession=null;
     if(examReadySubject!==state.subject||!state.allQuestions.length)return;
     if(state.page==='quiz'){
-        if(resetProgress){const pos=resolveMigratedProgress(state.subject,state.allQuestions,state.chapters);state.chapter=pos.chapter;applyFilter(pos.index);}
+        if(resetProgress){state.mode=loadLastQuizMode(state.subject);const pos=resolveMigratedProgress(state.subject,state.allQuestions,state.chapters);state.chapter=pos.chapter;applyFilter(pos.index);updateActionButtons();}
         else renderQuestion();
     }else if(state.page==='exam')renderExam();
     else if(state.page==='wrongbook')renderWrongBook();
@@ -1824,8 +1836,8 @@ function setTypeFilter(nextType) {
     if (availChs.length && !availChs.includes(state.chapter)) {
         state.chapter = availChs[0];
     }
-    applyFilter(0);
-    if (state.typeFilter === 'all') saveSubjectProgress();
+    applyFilter();
+    saveSubjectProgress();
     openPicker('chapter');
 }
 
@@ -1865,22 +1877,26 @@ function openPicker(kind) {
         }));
     } else if (kind === 'chapter') {
         const pool = getFilteredPool();
+        const studied = quizStudiedRecords();
         const counts = {};
         const doneCounts = {};
         pool.forEach(q => {
             counts[q.chapter] = (counts[q.chapter] || 0) + 1;
-            const st = getQuizQuestionStatus(q.id);
-            if (st !== null) doneCounts[q.chapter] = (doneCounts[q.chapter] || 0) + 1;
+            if (state.mode === 'study' ? !!studied[q.id] : getQuizQuestionStatus(q.id) !== null) doneCounts[q.chapter] = (doneCounts[q.chapter] || 0) + 1;
         });
         items = state.chapters.filter(ch => counts[ch]).map(ch => ({
             label: ch,
-            meta: doneCounts[ch] ? `${doneCounts[ch]} / ${counts[ch]} 题` : `${counts[ch]} 题`,
+            meta: `${state.mode === 'study' ? '已学' : '已练'} ${doneCounts[ch]||0}/${counts[ch]}`,
             active: state.chapter === ch,
-            onClick: () => {
+            onClick: async () => {
                 closePicker();
+                // Let a pending cross-device pull finish before looking up this chapter.
+                const subject=state.subject, filter=state.typeFilter;
+                if(typeof sqContext!=='undefined'&&sqContext)await Promise.race([sqSync(),new Promise(resolve=>setTimeout(resolve,1800))]);
+                if(state.subject!==subject||state.page!=='quiz'||state.typeFilter!==filter)return;
                 state.chapter = ch;
-                applyFilter(0);
-                if (state.typeFilter === 'all') saveSubjectProgress();
+                applyFilter();
+                saveSubjectProgress();
             }
         }));
         titleEl.textContent = '选择章节';
@@ -1984,8 +2000,10 @@ function openSheetModal(ctx) {
     const ansMap = isWb ? state.wbAnswers : state.answers;
     if (!list.length) return;
 
-    let okCnt = 0, errCnt = 0;
+    const studied=isWb?{}:quizStudiedRecords();
+    let okCnt = 0, errCnt = 0, studiedCnt=0;
     list.forEach(q => {
+        if(studied[q.id])studiedCnt++;
         const st = isWb
             ? (ansMap[q.id] && ansMap[q.id].correct !== null ? ansMap[q.id].correct : null)
             : getQuizQuestionStatus(q.id);
@@ -1994,7 +2012,8 @@ function openSheetModal(ctx) {
     });
     if (sumEl) {
         const doneCnt = okCnt + errCnt;
-        sumEl.innerHTML = `<span style="display:inline-flex;gap:12px;"><span>已答 ${doneCnt}</span><span>对 ${okCnt}</span><span>错 ${errCnt}</span></span>`;
+        sumEl.innerHTML = isWb ? `<span style="display:inline-flex;gap:12px;"><span>已答 ${doneCnt}</span><span>对 ${okCnt}</span><span>错 ${errCnt}</span></span>` :
+            `<span class="quiz-sheet-legend"><span>已学 ${studiedCnt}/${list.length}</span><span>已练 ${doneCnt}/${list.length}</span><span>对 ${okCnt} · 错 ${errCnt}</span><span><i class="learn-dot"></i> 已学　<span class="legend-ok">绿正确</span> · <span class="legend-err">红错误</span></span></span>`;
     }
 
     gridEl.innerHTML = '';
@@ -2008,9 +2027,14 @@ function openSheetModal(ctx) {
         let cls = 'qgrid-cell';
         if (st === true) cls += ' is-ok';
         else if (st === false) cls += ' is-err';
+        if (!isWb && studied[q.id]) cls += ' is-studied';
         if (idx === curIdx) cls += ' is-cur';
         btn.className = cls;
         btn.textContent = String(idx + 1);
+        if(!isWb){
+            const description='第'+(idx+1)+'题，'+(studied[q.id]?'已学':'未学')+'，'+(st===true?'练习正确':st===false?'练习错误':'未练');
+            btn.title=description;btn.setAttribute('aria-label',description);
+        }
         btn.onclick = () => {
             closeSheetModal();
             if (isWb) {
@@ -2019,7 +2043,7 @@ function openSheetModal(ctx) {
             } else {
                 clearBookEndNote();
                 state.index = idx;
-                if (state.typeFilter === 'all') saveSubjectProgress();
+                saveSubjectProgress();
                 renderQuestion();
             }
         };
@@ -2105,60 +2129,97 @@ function getQuizQuestionStatus(qId) {
     return null;
 }
 
-function loadSubjectProgress(code) {
-    try {
-        const modes=quizReadObject(MODE_PROGRESS_KEY);
-        const modePos=modes[code]&&modes[code][state.mode];
-        if(modePos&&typeof modePos==='object')return modePos;
-        const raw = quizStorage.getItem(PROGRESS_STORAGE_KEY);
-        if (!raw) return null;
-        const all = JSON.parse(raw);
-        return (all && typeof all === 'object' && all[code]) ? all[code] : null;
-    } catch (e) {
-        return null;
-    }
+function loadLastQuizMode(code) {
+    const modes=quizReadObject(MODE_PROGRESS_KEY)[code]||{};
+    if(modes.lastMode?.mode==='study'||modes.lastMode?.mode==='practice')return modes.lastMode.mode;
+    if(modes.study&&!modes.practice)return 'study';
+    const legacy=quizReadObject(PROGRESS_STORAGE_KEY)[code];
+    if(legacy&&modes.study&&legacy.chapter===modes.study.chapter&&legacy.index===modes.study.index&&(!modes.practice||legacy.chapter!==modes.practice.chapter||legacy.index!==modes.practice.index))return 'study';
+    return 'practice';
 }
-
-function saveSubjectProgress(code, chapter, index) {
-    const subCode = code || state.subject;
-    const ch = typeof chapter === 'string' ? chapter : state.chapter;
-    const idx = typeof index === 'number' ? index : state.index;
-    if (!ch) return;
-    try {
-        const raw = quizStorage.getItem(PROGRESS_STORAGE_KEY);
-        const all = raw ? JSON.parse(raw) : {};
-        const safeAll = (all && typeof all === 'object') ? all : {};
-        safeAll[subCode] = { chapter: ch, index: idx };
-        quizStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(safeAll));
-        const modes=quizReadObject(MODE_PROGRESS_KEY);
-        if(!modes[subCode])modes[subCode]={};
-        modes[subCode][state.mode]={chapter:ch,index:idx};
+function loadSubjectProgress(code,mode=state.mode) {
+    const modes=quizReadObject(MODE_PROGRESS_KEY)[code]||{};
+    if(modes[mode]&&typeof modes[mode]==='object')return modes[mode];
+    // Legacy single-position records cannot reliably distinguish learning and practice.
+    return mode==='practice'&&!modes.study&&!modes.practice ? quizReadObject(PROGRESS_STORAGE_KEY)[code]||null : null;
+}
+function chapterProgressKey(mode,chapter,filter='all'){
+    return JSON.stringify([mode,chapter,filter]);
+}
+function quizIndexForPosition(list,pos){
+    if(!pos||!list.length)return 0;
+    if(pos.questionId){
+        const idx=list.findIndex(q=>q.id===pos.questionId);
+        if(idx>=0)return idx;
+    }
+    return Math.max(0,Math.min(Math.floor(Number(pos.index)||0),list.length-1));
+}
+function quizSavedChapterIndex(code,mode,chapter,filter,list) {
+    const map=quizReadObject(CHAPTER_PROGRESS_KEY)[code]||{};
+    const exact=map[chapterProgressKey(mode,chapter,filter)];
+    if(exact)return quizIndexForPosition(list,exact);
+    const all=map[chapterProgressKey(mode,chapter)]||loadSubjectProgress(code,mode);
+    if(!all||all.chapter!==chapter)return 0;
+    if(filter==='all')return quizIndexForPosition(list,all);
+    const id=all.questionId||state.allQuestions.filter(q=>q.chapter===chapter)[Number(all.index)||0]?.id;
+    return Math.max(0,list.findIndex(q=>q.id===id));
+}
+function saveSubjectProgress() {
+    const code=state.subject,chapter=state.chapter,q=state.viewQuestions[state.index];
+    if(!chapter||!q||q.chapter!==chapter||!state.allQuestions.length)return;
+    try{
+        const map=quizReadObject(CHAPTER_PROGRESS_KEY), modes=quizReadObject(MODE_PROGRESS_KEY);
+        if(!map[code])map[code]={};
+        if(!modes[code])modes[code]={};
+        const positions=map[code];
+        // Seed any old mode-level checkpoint before replacing it. Never overwrite newer chapter records.
+        for(const mode of ['practice','study']){
+            const old=loadSubjectProgress(code,mode);
+            if(!old)continue;
+            let list=state.allQuestions.filter(item=>item.chapter===old.chapter), oldChapter=old.chapter;
+            if(oldChapter==='all'){
+                const target=state.allQuestions[quizIndexForPosition(state.allQuestions,old)];
+                if(!target)continue;
+                oldChapter=target.chapter;list=state.allQuestions.filter(item=>item.chapter===oldChapter);
+                const i=list.findIndex(item=>item.id===target.id);
+                const key=chapterProgressKey(mode,oldChapter);
+                if(!positions[key]&&i>=0)positions[key]={chapter:oldChapter,index:i,questionId:target.id};
+                continue;
+            }
+            const key=chapterProgressKey(mode,oldChapter);
+            if(list.length&&!positions[key]){
+                const i=quizIndexForPosition(list,old);
+                positions[key]={chapter:oldChapter,index:i,questionId:list[i].id};
+            }
+        }
+        const unfiltered=state.allQuestions.filter(item=>item.chapter===chapter);
+        const canonicalIndex=unfiltered.findIndex(item=>item.id===q.id);
+        if(canonicalIndex<0)return;
+        const position={chapter,index:canonicalIndex,questionId:q.id};
+        positions[chapterProgressKey(state.mode,chapter)]=position;
+        if(state.typeFilter!=='all')positions[chapterProgressKey(state.mode,chapter,state.typeFilter)]={chapter,index:state.index,questionId:q.id};
+        modes[code][state.mode]=position;
+        modes[code].lastMode={mode:state.mode};
+        const legacy=quizReadObject(PROGRESS_STORAGE_KEY);legacy[code]=position;
+        quizStorage.setItem(CHAPTER_PROGRESS_KEY,JSON.stringify(map));
         quizStorage.setItem(MODE_PROGRESS_KEY,JSON.stringify(modes));
-    } catch (e) {}
+        quizStorage.setItem(PROGRESS_STORAGE_KEY,JSON.stringify(legacy));
+    }catch(e){console.warn('保存章节进度失败',e);}
 }
-
-function resolveMigratedProgress(code, questions, chapters) {
-    const firstCh = chapters[0] || '';
-    if (!questions.length || !firstCh) return { chapter: firstCh, index: 0 };
-    const saved = loadSubjectProgress(code);
-    if (!saved) return { chapter: firstCh, index: 0 };
-
-    if (saved.chapter === 'all') {
-        const globalIdx = Math.max(0, Math.min(Number(saved.index) || 0, questions.length - 1));
-        const targetQ = questions[globalIdx];
-        const targetCh = (targetQ && chapters.includes(targetQ.chapter)) ? targetQ.chapter : firstCh;
-        const chList = questions.filter(q => q.chapter === targetCh);
-        const localIdx = Math.max(0, chList.findIndex(q => q.id === targetQ.id));
-        saveSubjectProgress(code, targetCh, localIdx);
-        return { chapter: targetCh, index: localIdx };
+function resolveMigratedProgress(code,questions,chapters) {
+    const firstCh=chapters[0]||'', saved=loadSubjectProgress(code);
+    if(!questions.length||!firstCh||!saved)return {chapter:firstCh,index:0};
+    if(saved.chapter==='all'){
+        const q=questions[quizIndexForPosition(questions,saved)];
+        const chapter=q?.chapter||firstCh;
+        const list=questions.filter(item=>item.chapter===chapter);
+        return {chapter,index:Math.max(0,list.findIndex(item=>item.id===q?.id))};
     }
-
-    if (chapters.includes(saved.chapter)) {
-        const chList = questions.filter(q => q.chapter === saved.chapter);
-        const localIdx = Math.max(0, Math.min(Number(saved.index) || 0, Math.max(0, chList.length - 1)));
-        return { chapter: saved.chapter, index: localIdx };
+    if(chapters.includes(saved.chapter)){
+        const list=questions.filter(q=>q.chapter===saved.chapter);
+        return {chapter:saved.chapter,index:quizSavedChapterIndex(code,state.mode,saved.chapter,'all',list)};
     }
-    return { chapter: firstCh, index: 0 };
+    return {chapter:firstCh,index:0};
 }
 
 function formatUserAnswer(q, userAns) {
@@ -2231,6 +2292,8 @@ function switchSubject(code, isInit) {
     state.page = 'quiz';
     state.chapter = '';
     state.typeFilter = 'all';
+    state.mode=loadLastQuizMode(code);
+    state.allQuestions=[];state.chapters=[];state.viewQuestions=[];state.questionMap={};state.index=0;
     state.wbChapter = 'all';
     state.wbPracticing = false;
     state.answers = {};
@@ -2291,9 +2354,11 @@ function finishLoad(data) {
     });
     if (changed) saveWrongBookToStorage();
 
+    state.mode=loadLastQuizMode(state.subject);
     const pos = resolveMigratedProgress(state.subject, questions, chapters);
     state.chapter = pos.chapter;
     applyFilter(pos.index);
+    updateActionButtons();
 }
 
 function updateActionButtons() {
@@ -2312,29 +2377,22 @@ function updateActionButtons() {
 }
 
 function setMode(mode) {
-    const previousMode=state.mode;
-    if(state.page==='quiz'&&state.typeFilter==='all'&&state.viewQuestions.length)saveSubjectProgress();
-    const enteringStudy = mode === 'study' && (state.mode !== 'study' || state.page !== 'quiz');
-    state.mode = mode;
-    if (previousMode!==mode&&examReadySubject===state.subject&&state.allQuestions.length) {
-        const saved=quizReadObject(MODE_PROGRESS_KEY)[state.subject]?.[mode];
-        if(saved){
-            state.typeFilter='all';const pos=resolveMigratedProgress(state.subject,state.allQuestions,state.chapters);
-            state.chapter=pos.chapter;applyFilter(pos.index);
-        }
+    if(mode!=='study'&&mode!=='practice')return;
+    const changed=state.mode!==mode;
+    const enteringStudy=mode==='study'&&(changed||state.page!=='quiz');
+    state.mode=mode;
+    if(changed&&state.allQuestions.length){
+        applyFilter();
+        saveSubjectProgress();
     }
-    if (enteringStudy) {
-        trackEvent('study_mode', state.subject, '');
-    }
-    if (state.page !== 'quiz') {
-        switchPage('quiz');
-    } else {
+    if(enteringStudy)trackEvent('study_mode',state.subject,'');
+    if(state.page!=='quiz')switchPage('quiz');
+    else {
         updateActionButtons();
         renderQuestion();
         updateNightWhisper();
     }
 }
-
 function applyFilter(restoreIndex) {
     clearBookEndNote();
     const availChs = getActiveChapters();
@@ -2345,7 +2403,7 @@ function applyFilter(restoreIndex) {
     state.viewQuestions = pool.filter(q => q.chapter === state.chapter);
     state.index = (typeof restoreIndex === 'number' && restoreIndex >= 0 && restoreIndex < state.viewQuestions.length)
         ? restoreIndex
-        : 0;
+        : quizSavedChapterIndex(state.subject,state.mode,state.chapter,state.typeFilter,state.viewQuestions);
     renderQuestion();
     updateNightWhisper();
 }
@@ -2488,7 +2546,7 @@ function commitInlineJump(ctx, rawVal) {
             if (targetIdx !== state.index) {
                 clearBookEndNote();
                 state.index = targetIdx;
-                if (state.typeFilter === 'all') saveSubjectProgress();
+                saveSubjectProgress();
                 renderQuestion();
                 return;
             }
@@ -2508,9 +2566,14 @@ function renderQuestion() {
     }
     const q = state.viewQuestions[state.index];
     renderNumMeta('quiz');
-    if(state.page==='quiz'&&state.mode==='study')quizMarkStudied(q);
+    if(state.page==='quiz'&&state.mode==='study'&&!(typeof sqContext!=='undefined'&&sqContext?.initialPull))quizMarkStudied(q);
+    const studied=quizStudiedRecords();
+    const status=getQuizQuestionStatus(q.id);
+    const learnedCount=state.viewQuestions.filter(item=>studied[item.id]).length;
+    const practicedCount=state.viewQuestions.filter(item=>getQuizQuestionStatus(item.id)!==null).length;
     const record = state.answers[q.id] || { userAns: null, correct: null };
-    card.innerHTML = renderQuestionBodyHtml(q, record, state.mode, 'quiz');
+    const statusHtml='<div class="quiz-completion"><span class="'+(studied[q.id]?'quiz-learned':'')+'">'+(studied[q.id]?'已学':'未学')+'</span><span class="'+(status===true?'legend-ok':status===false?'legend-err':'')+'">'+(status===true?'已练 · 正确':status===false?'已练 · 错误':'未练')+'</span><span class="quiz-counts">本章已学 '+learnedCount+'/'+state.viewQuestions.length+' · 已练 '+practicedCount+'/'+state.viewQuestions.length+'</span></div>';
+    card.innerHTML = statusHtml+renderQuestionBodyHtml(q, record, state.mode, 'quiz');
     updateChapterTriggerLabel();
 }
 
@@ -3089,7 +3152,7 @@ function jumpToFirstChapter() {
     if (!availChs.length) return;
     state.chapter = availChs[0];
     applyFilter(0);
-    if (state.typeFilter === 'all') saveSubjectProgress();
+    saveSubjectProgress();
 }
 
 function getCorrectStreakBadge(streak) {
@@ -3357,7 +3420,7 @@ function prev(fromSwipe) {
     clearBookEndNote();
     if (state.index > 0) {
         state.index--;
-        if (state.typeFilter === 'all') saveSubjectProgress();
+        saveSubjectProgress();
         renderQuestion();
         if (fromSwipe === true) pulseCardFade('questionCard');
         if (state.mode === 'study') onStudyViewStep();
@@ -3370,7 +3433,7 @@ function prev(fromSwipe) {
         const prevList = getFilteredPool().filter(q => q.chapter === prevCh);
         state.chapter = prevCh;
         applyFilter(Math.max(0, prevList.length - 1));
-        if (state.typeFilter === 'all') saveSubjectProgress();
+        saveSubjectProgress();
         if (fromSwipe === true) pulseCardFade('questionCard');
         if (state.mode === 'study') onStudyViewStep();
     }
@@ -3381,7 +3444,7 @@ function next(fromSwipe) {
     if (state.index < state.viewQuestions.length - 1) {
         clearBookEndNote();
         state.index++;
-        if (state.typeFilter === 'all') saveSubjectProgress();
+        saveSubjectProgress();
         renderQuestion();
         if (fromSwipe === true) pulseCardFade('questionCard');
         if (state.mode === 'study') onStudyViewStep();
@@ -3392,7 +3455,7 @@ function next(fromSwipe) {
     if (chIdx >= 0 && chIdx < availChs.length - 1) {
         state.chapter = availChs[chIdx + 1];
         applyFilter(0);
-        if (state.typeFilter === 'all') saveSubjectProgress();
+        saveSubjectProgress();
         if (fromSwipe === true) pulseCardFade('questionCard');
         if (state.mode === 'study') onStudyViewStep();
         return;
@@ -3415,7 +3478,7 @@ function randomOne() {
         const chList = pool.filter(q => q.chapter === target.chapter);
         const localIdx = Math.max(0, chList.findIndex(q => q.id === target.id));
         applyFilter(localIdx);
-        if (state.typeFilter === 'all') saveSubjectProgress();
+        saveSubjectProgress();
         if (state.mode === 'study') onStudyViewStep();
 
         if (!randomEggLocked) {
@@ -3956,6 +4019,7 @@ function applyBackupData(data) {
     loadWrongBookFromStorage();
     loadHistoryFromStorage();
     if (state.allQuestions.length && state.chapters.length) {
+        state.typeFilter='all';
         const pos = resolveMigratedProgress(state.subject, state.allQuestions, state.chapters);
         state.chapter = pos.chapter;
         applyFilter(pos.index);
