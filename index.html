@@ -1290,6 +1290,46 @@ footer .container {
     .qgrid.qgrid-m500 { grid-template-columns: repeat(15, 1fr); gap: 3px; }
     .qgrid.qgrid-m500 .qgrid-cell { height: auto; font-size: 7.5px; }
 }
+
+/* 马原模拟考试 */
+#modeExamBtn[hidden] { display: none; }
+#examPage { min-height: min(56vh, 420px); }
+.exam-intro { text-align: center; padding: 28px 10px; }
+.exam-intro h2 { margin: 0 0 8px; font-size: 21px; }
+.exam-muted { color: var(--muted); font-size: 13px; }
+.exam-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.exam-toolbar strong { font-size: 15px; }
+.exam-type-stats { display: grid; grid-template-columns: repeat(3, 1fr); padding: 15px 0; margin: 10px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.exam-type-stats > div { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.exam-type-stats > div + div { border-left: 1px solid var(--border); }
+.exam-type-stats strong { font-size: 19px; font-variant-numeric: tabular-nums; }
+.exam-type-stats span { font-size: 13px; color: var(--muted); }
+.exam-intro .btn-outline { margin-top: 12px; padding: 10px 22px; font-size: 14px; }
+.exam-progress { height: 4px; background: var(--surface-2); border-radius: 4px; overflow: hidden; margin: 15px 0 18px; }
+.exam-progress > div { height: 100%; background: var(--accent); transition: width .15s; }
+.exam-result { margin: 15px 0 20px; }
+.exam-score strong { font-size: 32px; font-variant-numeric: tabular-nums; }
+.exam-score span { font-size: 13px; color: var(--muted); }
+.exam-meta { margin: 16px 0 20px; }
+.exam-chapter { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exam-option { width: 100%; text-align: left; border: 0; border-left: 3px solid transparent; background: transparent; font: inherit; font-size: 15px; }
+.exam-option:disabled { cursor: default; }
+.exam-option:focus-visible { outline: 2px solid var(--border-strong); outline-offset: 2px; }
+.exam-multi-tip { margin: 12px 0 0; }
+.exam-pager { margin-top: 22px; }
+.exam-pager button:disabled { opacity: 0.35; cursor: not-allowed; }
+.exam-sheet { margin-top: 20px; border-top: 1px solid var(--border); padding-top: 14px; }
+.exam-grid-group { margin-top: 12px; }
+.exam-grid-group > span { display: block; margin-bottom: 6px; font-size: 12px; color: var(--muted); }
+.qgrid.exam-grid { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+.qgrid-cell.exam-done { background: var(--surface-2); color: var(--text); }
+.exam-submit-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.exam-submit-row .btn-outline { padding: 9px 16px; }
+@media (max-width: 420px) {
+    .nav-links { gap: 10px; flex-wrap: wrap; }
+    .qgrid.exam-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .exam-type-stats strong { font-size: 17px; }
+}
 </style>
 </head>
 <body>
@@ -1305,6 +1345,7 @@ footer .container {
                 <button type="button" class="nav-link-btn" id="topSyncBtn" onclick="openSyncModal()">云备份</button>
                 <button type="button" class="nav-link-btn active" id="modePracticeBtn" onclick="setMode('practice')">练习</button>
                 <button type="button" class="nav-link-btn" id="modeStudyBtn" onclick="setMode('study')">学习</button>
+                <button type="button" class="nav-link-btn" id="modeExamBtn" onclick="enterExam()" hidden>考试</button>
                 <button type="button" class="nav-link-btn" id="tabWrongBook" onclick="switchPage('wrongbook')">错题本</button>
             </nav>
         </header>
@@ -1328,6 +1369,11 @@ footer .container {
                 <button type="button" class="pager-btn" id="nextBtn">下一题 →</button>
             </div>
         </main>
+
+        <!-- 马原模拟考试页面 -->
+        <section id="examPage" style="display:none; flex-direction:column;" aria-label="马原模拟考试">
+            <div id="examContent"></div>
+        </section>
 
         <!-- 错题本页面 -->
         <section id="wrongBookPage" style="display:none; flex-direction:column;">
@@ -1551,7 +1597,7 @@ function trackEvent(event, subject, detail) {
 
 const state = {
     subject: 'Xi',
-    page: 'quiz', // 'quiz' | 'wrongbook'
+    page: 'quiz', // 'quiz' | 'exam' | 'wrongbook'
     chapters: [],
     allQuestions: [],
     questionMap: {},
@@ -2074,6 +2120,8 @@ function resolveInitialSubject() {
 function switchSubject(code, isInit) {
     if (!SUBJECTS[code]) return;
     state.subject = code;
+    examReadySubject = null;
+    examLoadFailed = false;
     trackEvent(isInit ? 'page_view' : 'subject_switch', code, '');
     try { localStorage.setItem(LAST_SUBJECT_KEY, code); } catch (e) {}
     try {
@@ -2102,15 +2150,24 @@ function switchSubject(code, isInit) {
     loadQuestions();
 }
 
+let examQuestionLoadSeq = 0;
 async function loadQuestions() {
+    const requestSeq = ++examQuestionLoadSeq;
+    const requestSubject = state.subject;
     const info = currentSubjectInfo();
     document.getElementById('questionCard').innerHTML = '<div style="color:var(--muted);padding:20px 0;">加载题库中...</div>';
     try {
         const res = await fetch(`${info.file}?v=${DATA_VERSION}`, { cache: 'no-cache' });
         if (!res.ok) throw new Error(res.statusText);
         const data = await res.json();
+        if (requestSeq !== examQuestionLoadSeq || state.subject !== requestSubject) return;
         finishLoad(data);
+        examReadySubject = requestSubject;
+        if (state.page === 'exam') renderExam();
     } catch (err) {
+        if (requestSeq !== examQuestionLoadSeq || state.subject !== requestSubject) return;
+        examLoadFailed = true;
+        if (state.page === 'exam') renderExam();
         console.warn('加载题库失败', err);
         document.getElementById('questionCard').innerHTML = '<div class="empty-box"><h3>题库加载失败，请刷新页面重试</h3></div>';
     }
@@ -2153,7 +2210,12 @@ function updateActionButtons() {
     const wBtn = document.getElementById('tabWrongBook');
     if (pBtn) pBtn.classList.toggle('active', isQuiz && state.mode === 'practice');
     if (sBtn) sBtn.classList.toggle('active', isQuiz && state.mode === 'study');
-    if (wBtn) wBtn.classList.toggle('active', !isQuiz);
+    if (wBtn) wBtn.classList.toggle('active', state.page === 'wrongbook');
+    const eBtn = document.getElementById('modeExamBtn');
+    if (eBtn) {
+        eBtn.hidden = state.subject !== 'Ma';
+        eBtn.classList.toggle('active', state.page === 'exam');
+    }
 }
 
 function setMode(mode) {
@@ -3265,14 +3327,19 @@ function randomOne() {
 
 function switchPage(page) {
     if (milestoneActiveKind) exitMilestoneShow(true);
+    if (page === 'exam' && state.subject !== 'Ma') return;
     state.page = page;
     const isQuiz = page === 'quiz';
+    const isExam = page === 'exam';
     updateActionButtons();
     document.getElementById('quizPage').style.display = isQuiz ? 'flex' : 'none';
-    document.getElementById('wrongBookPage').style.display = isQuiz ? 'none' : 'flex';
+    document.getElementById('examPage').style.display = isExam ? 'flex' : 'none';
+    document.getElementById('wrongBookPage').style.display = page === 'wrongbook' ? 'flex' : 'none';
 
     if (isQuiz) {
         renderQuestion();
+    } else if (isExam) {
+        renderExam();
     } else {
         state.wbPracticing = false;
         renderWrongBook();
@@ -4020,6 +4087,7 @@ document.addEventListener('keydown', (e) => {
     const tag = (document.activeElement && document.activeElement.tagName) ? document.activeElement.tagName.toUpperCase() : '';
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
+    if (state.page === 'exam') { examKeydown(e); return; }
     const inQuiz = state.page === 'quiz';
     const inWbPractice = state.page === 'wrongbook' && state.wbPracticing;
     if (!inQuiz && !inWbPractice) return;
@@ -4085,6 +4153,313 @@ document.addEventListener('keydown', (e) => {
         }
     }
 });
+
+
+const EXAM_TYPES = [
+    { key: 'single', label: '单选', count: 30 },
+    { key: 'multi', label: '多选', count: 10 },
+    { key: 'judge', label: '判断', count: 10 }
+];
+const EXAM_SIZE = EXAM_TYPES.reduce((n, t) => n + t.count, 0);
+function examShuffle(list, rng = Math.random) {
+    const a = list.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+}
+function examBankInfo(questions) {
+    const seen = new Set();
+    const pool = questions.filter(q => {
+        if (!q || !q.id || !EXAM_TYPES.some(t => t.key === q.type) ||
+            !Array.isArray(q.answers) || !q.answers.length || seen.has(q.id)) return false;
+        if (q.type !== 'judge' && (!Array.isArray(q.options) || !q.options.length)) return false;
+        seen.add(q.id);
+        return true;
+    });
+    const counts = Object.fromEntries(EXAM_TYPES.map(t => [t.key, pool.filter(q => q.type === t.key).length]));
+    return { pool, counts, chapters: [...new Set(pool.map(q => q.chapter))],
+        missing: EXAM_TYPES.filter(t => counts[t.key] < t.count) };
+}
+/* 分层抽样：最小费用最大流，先最小化各章题数差异，再均衡每个题型在各章的分布。
+   凸成本使增加同一章节或同一章节题型的下一道题更昂贵。 */
+function buildExamPaper(questions, rng = Math.random) {
+    const { pool, counts, chapters, missing } = examBankInfo(questions);
+    if (missing.length) {
+        throw new Error('题库不足：' + missing.map(t => t.label + '仅' + counts[t.key] + '题（需' + t.count + '题）').join('，'));
+    }
+    const shuffledChapters = examShuffle(chapters, rng);
+    const nTypes = EXAM_TYPES.length, source = 0, typeBase = 1, chapterBase = typeBase + nTypes;
+    const sink = chapterBase + shuffledChapters.length, graph = Array.from({ length: sink + 1 }, () => []);
+    function edge(a, b, cap, cost) {
+        const forward = { to: b, rev: graph[b].length, cap, cost };
+        graph[a].push(forward);
+        graph[b].push({ to: a, rev: graph[a].length - 1, cap: 0, cost: -cost });
+        return forward;
+    }
+    const allocations = [];
+    EXAM_TYPES.forEach((t, ti) => {
+        edge(source, typeBase + ti, t.count, 0);
+        shuffledChapters.forEach((ch, ci) => {
+            const group = pool.filter(q => q.chapter === ch && q.type === t.key);
+            const links = [];
+            for (let k = 0; k < Math.min(group.length, t.count); k++) {
+                // 每层题型近似均匀；随机的小成本仅用于打破同等分配的平局。
+                links.push(edge(typeBase + ti, chapterBase + ci, 1, (2 * k + 1) * 100 + Math.floor(rng() * 100)));
+            }
+            allocations.push({ type: t.key, group, links });
+        });
+    });
+    shuffledChapters.forEach((ch, ci) => {
+        const available = pool.filter(q => q.chapter === ch).length;
+        for (let k = 0; k < Math.min(EXAM_SIZE, available); k++) {
+            // 章节总体均衡的权重高于所有题型成本之和。
+            edge(chapterBase + ci, sink, 1, (2 * k + 1) * 1000000);
+        }
+    });
+    for (let flow = 0; flow < EXAM_SIZE; flow++) {
+        const dist = graph.map(() => Infinity), parent = graph.map(() => null), queued = graph.map(() => false);
+        const queue = [source]; dist[source] = 0; queued[source] = true;
+        for (let head = 0; head < queue.length; head++) {
+            const u = queue[head]; queued[u] = false;
+            graph[u].forEach((e, ei) => {
+                if (e.cap > 0 && dist[e.to] > dist[u] + e.cost) {
+                    dist[e.to] = dist[u] + e.cost;
+                    parent[e.to] = [u, ei];
+                    if (!queued[e.to]) { queue.push(e.to); queued[e.to] = true; }
+                }
+            });
+        }
+        if (!parent[sink]) throw new Error('无法生成满足题量要求的试卷');
+        for (let v = sink; v !== source;) {
+            const [u, ei] = parent[v], e = graph[u][ei];
+            e.cap--; graph[v][e.rev].cap++; v = u;
+        }
+    }
+    const paper = [];
+    EXAM_TYPES.forEach(t => {
+        const section = allocations.filter(a => a.type === t.key).flatMap(a =>
+            examShuffle(a.group, rng).slice(0, a.links.filter(e => e.cap === 0).length));
+        paper.push(...examShuffle(section, rng));
+    });
+    return paper;
+}
+function examHasAnswer(value) {
+    return Array.isArray(value) ? value.length > 0 : typeof value === 'string' && value.length > 0;
+}
+function examIsCorrect(q, value) {
+    if (!examHasAnswer(value)) return false;
+    if (q.type === 'judge') return value === q.answers[0];
+    if (!Array.isArray(value)) return false;
+    const a = [...new Set(value)].sort(), b = [...new Set(q.answers)].sort();
+    return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+
+const EXAM_STORAGE_KEY = 'study_quiz_ma_exam_v1';
+let examReadySubject = null;
+let examLoadFailed = false;
+let examSession = null;
+
+function examSave() {
+    if (!examSession) return;
+    try {
+        localStorage.setItem(EXAM_STORAGE_KEY, JSON.stringify({
+            version: DATA_VERSION,
+            ids: examSession.paper.map(q => q.id),
+            answers: examSession.answers,
+            index: examSession.index,
+            submitted: examSession.submitted
+        }));
+    } catch (e) {}
+}
+
+function examRestore() {
+    if (state.subject !== 'Ma' || examReadySubject !== 'Ma' || examSession) return;
+    try {
+        const saved = JSON.parse(localStorage.getItem(EXAM_STORAGE_KEY) || 'null');
+        if (!saved || saved.version !== DATA_VERSION || !Array.isArray(saved.ids) ||
+            saved.ids.length !== EXAM_SIZE || new Set(saved.ids).size !== EXAM_SIZE) return;
+        const byId = new Map(state.allQuestions.map(q => [q.id, q]));
+        const paper = saved.ids.map(id => byId.get(id));
+        if (paper.some(q => !q) || EXAM_TYPES.some(t => paper.filter(q => q.type === t.key).length !== t.count)) return;
+        const answers = Object.create(null);
+        for (const q of paper) {
+            const a = saved.answers && saved.answers[q.id];
+            if (q.type === 'judge') {
+                if (a === '正确' || a === '错误') answers[q.id] = a;
+            } else if (Array.isArray(a)) {
+                const allowed = new Set(q.options.map(o => o.label));
+                const clean = [...new Set(a.filter(v => allowed.has(v)))];
+                if (q.type === 'single' && clean.length === 1 || q.type === 'multi' && clean.length) answers[q.id] = clean;
+            }
+        }
+        const index = Number.isInteger(saved.index) ? Math.max(0, Math.min(EXAM_SIZE - 1, saved.index)) : 0;
+        examSession = { paper, answers, index, submitted: saved.submitted === true && paper.every(q => examHasAnswer(answers[q.id])) };
+    } catch (e) {}
+}
+
+function enterExam() {
+    if (state.subject !== 'Ma') return;
+    switchPage('exam');
+}
+
+function startExam() {
+    if (state.subject !== 'Ma' || examReadySubject !== 'Ma') return;
+    if (examSession && !examSession.submitted && examSession.paper.some(q => examHasAnswer(examSession.answers[q.id])) &&
+        !window.confirm('重新抽题将清除本次未提交的作答，确定重新开始？')) return;
+    try {
+        examSession = { paper: buildExamPaper(state.allQuestions), answers: Object.create(null), index: 0, submitted: false };
+        examSave();
+        renderExam();
+    } catch (e) {
+        document.getElementById('examContent').textContent = e.message;
+    }
+}
+
+function examJump(index) {
+    if (!examSession || !Number.isInteger(index) || index < 0 || index >= examSession.paper.length) return;
+    examSession.index = index;
+    examSave();
+    renderExam();
+    document.getElementById('examPage')?.scrollIntoView({ block: 'start' });
+}
+
+function examSelect(value) {
+    if (!examSession || examSession.submitted || state.page !== 'exam') return;
+    const q = examSession.paper[examSession.index];
+    if (q.type === 'judge') {
+        if (value !== '正确' && value !== '错误') return;
+        examSession.answers[q.id] = value;
+    } else {
+        if (!q.options.some(o => o.label === value)) return;
+        const selected = Array.isArray(examSession.answers[q.id]) ? examSession.answers[q.id] : [];
+        examSession.answers[q.id] = q.type === 'multi'
+            ? (selected.includes(value) ? selected.filter(v => v !== value) : [...selected, value])
+            : [value];
+    }
+    examSave();
+    renderExam();
+}
+
+function examSubmit() {
+    if (!examSession || examSession.submitted) return;
+    if (!examSession.paper.every(q => examHasAnswer(examSession.answers[q.id]))) return;
+    examSession.submitted = true;
+    examSession.index = 0;
+    examSave();
+    renderExam();
+    document.getElementById('examPage')?.scrollIntoView({ block: 'start' });
+}
+
+function examSummary(ex) {
+    const byType = EXAM_TYPES.map(t => ({
+        label: t.label, count: t.count,
+        correct: ex.paper.filter(q => q.type === t.key && examIsCorrect(q, ex.answers[q.id])).length
+    }));
+    return { byType, correct: byType.reduce((sum, t) => sum + t.correct, 0) };
+}
+
+function renderExam() {
+    const root = document.getElementById('examContent');
+    if (!root || state.subject !== 'Ma') return;
+    if (examReadySubject !== 'Ma') {
+        root.innerHTML = '<div class="empty-box"><h3>' + (examLoadFailed ? '题库加载失败，请刷新重试' : '加载题库中…') + '</h3></div>';
+        return;
+    }
+    examRestore();
+    if (!examSession) {
+        const info = examBankInfo(state.allQuestions);
+        root.innerHTML = '<div class="exam-intro"><h2>马原模拟考试</h2><p class="exam-muted">全部章节分层随机抽取 · 共50题</p>' +
+            '<div class="exam-type-stats">' + EXAM_TYPES.map(t => '<div><strong>' + t.count + '</strong><span>' + t.label + '</span></div>').join('') + '</div>' +
+            (info.missing.length ? '<p class="exam-muted">' + escapeHtml('题库不足：' + info.missing.map(t => t.label + '仅' + info.counts[t.key] + '题（需' + t.count + '题）').join('，')) + '</p>'
+                : '<p class="exam-muted">考试期间不显示正误，完成50题后统一交卷。</p><button class="btn-outline primary" type="button" onclick="startExam()">开始考试</button>') + '</div>';
+        return;
+    }
+    const ex = examSession, q = ex.paper[ex.index], userAns = ex.answers[q.id];
+    const answered = ex.paper.filter(q => examHasAnswer(ex.answers[q.id])).length;
+    const submitted = ex.submitted;
+    const summary = submitted ? examSummary(ex) : null;
+    const opts = q.type === 'judge'
+        ? [{label:'A', value:'正确', text:'正确'}, {label:'B', value:'错误', text:'错误'}]
+        : q.options.map(o => ({label:o.label, value:o.label, text:o.text}));
+    const typeName = EXAM_TYPES.find(t => t.key === q.type).label;
+    const selection = opts.map((opt, i) => {
+        const selected = q.type === 'judge' ? userAns === opt.value : Array.isArray(userAns) && userAns.includes(opt.value);
+        const correct = submitted && q.answers.includes(opt.value);
+        const wrong = submitted && selected && !correct;
+        return '<button type="button" class="option exam-option' + (selected ? ' selected' : '') + (correct ? ' correct' : '') +
+            (wrong ? ' wrong' : '') + '" aria-pressed="' + selected + '" ' + (submitted ? 'disabled' : 'onclick="examSelectByIndex(' + i + ')"') +
+            '><span class="opt-label">' + escapeHtml(opt.label) + '.</span><span>' + escapeHtml(opt.text) + '</span></button>';
+    }).join('');
+    let header = '<div class="exam-toolbar"><div><strong>' + (submitted ? '考试结果' : '马原模拟考试') +
+        '</strong><span class="exam-muted">' + (submitted ? ' · 已提交' : ' · 已答 ' + answered + ' / ' + EXAM_SIZE) + '</span></div>' +
+        '<button class="btn-outline" type="button" onclick="startExam()">' + (submitted ? '再考一次' : '重新抽题') + '</button></div>';
+    if (submitted) {
+        header += '<div class="exam-result"><div class="exam-score"><strong>' + summary.correct + '</strong><span> / 50 题正确 · ' +
+            (summary.correct * 2) + '%</span></div><div class="exam-type-stats">' + summary.byType.map(t =>
+            '<div><strong>' + t.correct + ' / ' + t.count + '</strong><span>' + t.label + '</span></div>').join('') +
+            '</div></div>';
+    } else {
+        header += '<div class="exam-progress" role="progressbar" aria-label="答题进度" aria-valuemin="0" aria-valuemax="50" aria-valuenow="' + answered +
+            '"><div style="width:' + (answered / EXAM_SIZE * 100) + '%"></div></div>';
+    }
+    const correct = submitted && examIsCorrect(q, userAns);
+    const feedback = submitted ? '<div class="answer-box ' + (correct ? 'correct' : 'wrong') + '"><span class="ans-badge">' +
+        (correct ? '✓ 回答正确' : '✗ 回答错误') + '</span><span>你的答案：<strong>' + escapeHtml(formatUserAnswer(q, userAns)) +
+        '</strong></span><span>正确答案：<strong>' + escapeHtml(formatCorrectAnswer(q)) + '</strong></span></div>' : '';
+    const grid = EXAM_TYPES.map(t => {
+        const cells = ex.paper.map((question, i) => ({question, i})).filter(item => item.question.type === t.key).map(({question, i}) => {
+            const ans = ex.answers[question.id];
+            const status = submitted ? (examIsCorrect(question, ans) ? ' is-ok' : ' is-err')
+                : (examHasAnswer(ans) ? ' exam-done' : '');
+            const statusName = submitted ? (examIsCorrect(question, ans) ? '正确' : '错误') : (examHasAnswer(ans) ? '已答' : '未答');
+            return '<button type="button" class="qgrid-cell' + status + (i === ex.index ? ' is-cur' : '') +
+                '" aria-label="第' + (i+1) + '题，' + statusName + '" ' + (i === ex.index ? 'aria-current="true"' : '') +
+                ' onclick="examJump(' + i + ')">' + (i+1) + '</button>';
+        }).join('');
+        return '<div class="exam-grid-group"><span>' + t.label + '</span><div class="qgrid exam-grid">' + cells + '</div></div>';
+    }).join('');
+    root.innerHTML = header +
+        '<div class="q-meta-bar exam-meta"><span class="q-num">' + String(ex.index+1).padStart(2,'0') + ' / ' + EXAM_SIZE + ' · ' + typeName +
+        '</span><span class="exam-chapter">' + escapeHtml(q.chapter) + '</span></div>' +
+        '<div class="q-text">' + escapeHtml(q.question) + '</div><div class="options">' + selection + '</div>' +
+        (!submitted && q.type === 'multi' ? '<p class="exam-muted exam-multi-tip">可选多项，切换题目时自动保存。</p>' : '') + feedback +
+        '<div class="pager-foot exam-pager"><button class="pager-btn" type="button" onclick="examJump(' + (ex.index-1) + ')" ' +
+        (ex.index === 0 ? 'disabled' : '') + '>← 上一题</button>' +
+        '<button class="pager-btn" type="button" onclick="examJump(' + (ex.index+1) + ')" ' +
+        (ex.index === EXAM_SIZE-1 ? 'disabled' : '') + '>下一题 →</button></div>' +
+        '<div class="exam-sheet" id="examSheet"><div class="exam-toolbar"><strong>答题卡</strong><span class="exam-muted">' +
+        (submitted ? '绿色正确 · 红色错误' : '实色已答 · 空白未答') + '</span></div>' + grid + '</div>' +
+        (!submitted ? '<div class="exam-submit-row"><span class="exam-muted">' + (answered === EXAM_SIZE ? '所有题目已作答，可以交卷' :
+            '尚有 ' + (EXAM_SIZE-answered) + ' 题未答') + '</span><button class="btn-outline primary" type="button" onclick="examSubmit()" ' +
+            (answered !== EXAM_SIZE ? 'disabled' : '') + '>提交试卷</button></div>' : '');
+}
+
+function examSelectByIndex(i) {
+    if (!examSession || examSession.submitted) return;
+    const q = examSession.paper[examSession.index];
+    const val = q.type === 'judge' ? ['正确', '错误'][i] : q.options[i] && q.options[i].label;
+    if (val) examSelect(val);
+}
+function examKeydown(e) {
+    if (!examSession) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        examJump(examSession.index + (e.key === 'ArrowLeft' ? -1 : 1));
+    } else if (e.key.toLowerCase() === 'g') {
+        e.preventDefault();
+        document.getElementById('examSheet')?.scrollIntoView({ block: 'nearest' });
+    } else if (!examSession.submitted) {
+        const index = ['a','b','c','d','e'].indexOf(e.key.toLowerCase());
+        const numeric = ['1','2','3','4','5'].indexOf(e.key);
+        if (index >= 0 || numeric >= 0) {
+            e.preventDefault();
+            examSelectByIndex(index >= 0 ? index : numeric);
+        }
+    }
+}
 
 document.addEventListener('DOMContentLoaded', async () => {
     attachSwipeNav('quizPage', () => prev(true), () => next(true));
