@@ -1330,6 +1330,17 @@ footer .container {
     .qgrid.exam-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
     .exam-type-stats strong { font-size: 17px; }
 }
+
+.exam-history-actions { display:flex; justify-content:center; gap:10px; flex-wrap:wrap; }
+.exam-toolbar-actions { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.exam-history-list { display:flex; flex-direction:column; gap:0; margin-top:18px; border-top:1px solid var(--border); }
+.exam-history-item { display:flex; justify-content:space-between; align-items:center; gap:12px; text-align:left; padding:16px 4px; border:0; border-bottom:1px solid var(--border); color:var(--text); background:transparent; cursor:pointer; }
+.exam-history-item:hover { background:var(--surface); }
+.exam-history-item strong { display:block; font-size:16px; margin-bottom:4px; }
+.exam-history-item .exam-muted { display:block; line-height:1.6; }
+.exam-history-score { text-align:right; font-size:19px; font-weight:600; white-space:nowrap; }
+.exam-history-score small { font-size:12px; color:var(--muted); font-weight:400; }
+.exam-history-warning { font-size:13px; color:var(--err-ink); margin:8px 0; }
 </style>
 </head>
 <body>
@@ -4262,11 +4273,94 @@ let examReadySubject = null;
 let examLoadFailed = false;
 let examSession = null;
 
+const EXAM_ARCHIVE_KEY = 'study_quiz_ma_exam_history_v1';
+let examScreen = 'current';
+let examReviewSession = null;
+let examHistoryNotice = '';
+function quizRecordId() {
+    return (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+        ? crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) + '-' + Math.random().toString(36).slice(2);
+}
+function examReadHistory() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(EXAM_ARCHIVE_KEY) || '{}');
+        return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    } catch (e) { return {}; }
+}
+function examArchive(ex) {
+    if (!ex || !ex.submitted || !ex.id || ex.paper.length !== EXAM_SIZE) return false;
+    try {
+        const hist = examReadHistory();
+        if (hist[ex.id]) return true;
+        const record = {
+            id: ex.id, subject: 'Ma', version: DATA_VERSION,
+            startedAt: ex.startedAt || null, submittedAt: ex.submittedAt || null,
+            paper: ex.paper.map(q => ({
+                id: q.id, chapter: q.chapter, type: q.type, question: q.question,
+                options: q.options ? q.options.map(o => ({ label:o.label, text:o.text })) : undefined,
+                answers: q.answers.slice()
+            })),
+            answers: ex.answers, summary: examSummary(ex)
+        };
+        hist[record.id] = record;
+        localStorage.setItem(EXAM_ARCHIVE_KEY, JSON.stringify(hist));
+        examHistoryNotice = '';
+        return true;
+    } catch (e) {
+        examHistoryNotice = '考试结果已生成，但本机存储不足或不可用，历史记录未能保存。';
+        return false;
+    }
+}
+function examShowHistory() {
+    examScreen = 'history';
+    examReviewSession = null;
+    renderExam();
+    document.getElementById('examPage')?.scrollIntoView({ block:'start' });
+}
+function examReturnCurrent() {
+    examScreen = 'current';
+    examReviewSession = null;
+    renderExam();
+}
+function examReviewByIndex(i) {
+    const records = examHistoryList();
+    const record = records[i];
+    if (!record) return;
+    examReviewSession = { ...record, index: 0, submitted: true };
+    examScreen = 'review';
+    renderExam();
+    document.getElementById('examPage')?.scrollIntoView({ block:'start' });
+}
+function examHistoryList() {
+    return Object.values(examReadHistory()).filter(r => r && Array.isArray(r.paper) && r.paper.length === EXAM_SIZE &&
+        r.answers && r.summary && typeof r.summary.correct === 'number')
+        .sort((a,b) => (b.submittedAt || 0) - (a.submittedAt || 0));
+}
+function examDateLabel(record) {
+    return record.submittedAt ? new Date(record.submittedAt).toLocaleString('zh-CN', { hour12: false }) : '旧记录 · 提交时间未知';
+}
+function renderExamHistory(root) {
+    const list = examHistoryList();
+    root.innerHTML = '<div class="exam-toolbar"><div><strong>考试记录</strong><span class="exam-muted"> · 共 ' + list.length + ' 次</span></div>' +
+        '<button type="button" class="btn-outline" onclick="examReturnCurrent()">返回考试</button></div>' +
+        (examHistoryNotice ? '<p class="exam-history-warning">' + escapeHtml(examHistoryNotice) + '</p>' : '') +
+        (list.length ? '<div class="exam-history-list">' + list.map((r,i) =>
+            '<button class="exam-history-item" type="button" onclick="examReviewByIndex(' + i + ')">' +
+            '<span><strong>' + escapeHtml(examDateLabel(r)) + '</strong><span class="exam-muted">' +
+            r.summary.byType.map(t => escapeHtml(t.label + ' ' + t.correct + '/' + t.count)).join(' · ') +
+            '</span></span><span class="exam-history-score">' + r.summary.correct + '<small> / 50</small></span></button>').join('') + '</div>'
+            : '<div class="empty-box"><h3>暂无考试记录</h3><p>交卷后自动保存成绩和完整试卷。</p></div>');
+}
+function examCurrentView() { return examScreen === 'review' ? examReviewSession : examSession; }
+
 function examSave() {
     if (!examSession) return;
     try {
         localStorage.setItem(EXAM_STORAGE_KEY, JSON.stringify({
             version: DATA_VERSION,
+            id: examSession.id,
+            startedAt: examSession.startedAt || null,
+            submittedAt: examSession.submittedAt || null,
             ids: examSession.paper.map(q => q.id),
             answers: examSession.answers,
             index: examSession.index,
@@ -4296,7 +4390,10 @@ function examRestore() {
             }
         }
         const index = Number.isInteger(saved.index) ? Math.max(0, Math.min(EXAM_SIZE - 1, saved.index)) : 0;
-        examSession = { paper, answers, index, submitted: saved.submitted === true && paper.every(q => examHasAnswer(answers[q.id])) };
+        examSession = { id: saved.id || quizRecordId(), startedAt: saved.startedAt || null, submittedAt: saved.submittedAt || null,
+            paper, answers, index, submitted: saved.submitted === true && paper.every(q => examHasAnswer(answers[q.id])) };
+        if (examSession.submitted) examArchive(examSession);
+        if (!saved.id) examSave();
     } catch (e) {}
 }
 
@@ -4310,7 +4407,9 @@ function startExam() {
     if (examSession && !examSession.submitted && examSession.paper.some(q => examHasAnswer(examSession.answers[q.id])) &&
         !window.confirm('重新抽题将清除本次未提交的作答，确定重新开始？')) return;
     try {
-        examSession = { paper: buildExamPaper(state.allQuestions), answers: Object.create(null), index: 0, submitted: false };
+        examScreen = 'current';
+        examReviewSession = null;
+        examSession = { id: quizRecordId(), startedAt: Date.now(), submittedAt: null, paper: buildExamPaper(state.allQuestions), answers: Object.create(null), index: 0, submitted: false };
         examSave();
         renderExam();
     } catch (e) {
@@ -4319,15 +4418,16 @@ function startExam() {
 }
 
 function examJump(index) {
-    if (!examSession || !Number.isInteger(index) || index < 0 || index >= examSession.paper.length) return;
-    examSession.index = index;
-    examSave();
+    const ex = examCurrentView();
+    if (!ex || examScreen === 'history' || !Number.isInteger(index) || index < 0 || index >= ex.paper.length) return;
+    ex.index = index;
+    if (examScreen === 'current') examSave();
     renderExam();
     document.getElementById('examPage')?.scrollIntoView({ block: 'start' });
 }
 
 function examSelect(value) {
-    if (!examSession || examSession.submitted || state.page !== 'exam') return;
+    if (examScreen !== 'current' || !examSession || examSession.submitted || state.page !== 'exam') return;
     const q = examSession.paper[examSession.index];
     if (q.type === 'judge') {
         if (value !== '正确' && value !== '错误') return;
@@ -4347,7 +4447,9 @@ function examSubmit() {
     if (!examSession || examSession.submitted) return;
     if (!examSession.paper.every(q => examHasAnswer(examSession.answers[q.id]))) return;
     examSession.submitted = true;
+    examSession.submittedAt = Date.now();
     examSession.index = 0;
+    examArchive(examSession);
     examSave();
     renderExam();
     document.getElementById('examPage')?.scrollIntoView({ block: 'start' });
@@ -4369,15 +4471,16 @@ function renderExam() {
         return;
     }
     examRestore();
-    if (!examSession) {
+    if (examScreen === 'history') { renderExamHistory(root); return; }
+    if (!examCurrentView()) {
         const info = examBankInfo(state.allQuestions);
         root.innerHTML = '<div class="exam-intro"><h2>马原模拟考试</h2><p class="exam-muted">全部章节分层随机抽取 · 共50题</p>' +
             '<div class="exam-type-stats">' + EXAM_TYPES.map(t => '<div><strong>' + t.count + '</strong><span>' + t.label + '</span></div>').join('') + '</div>' +
             (info.missing.length ? '<p class="exam-muted">' + escapeHtml('题库不足：' + info.missing.map(t => t.label + '仅' + info.counts[t.key] + '题（需' + t.count + '题）').join('，')) + '</p>'
-                : '<p class="exam-muted">考试期间不显示正误，完成50题后统一交卷。</p><button class="btn-outline primary" type="button" onclick="startExam()">开始考试</button>') + '</div>';
+                : '<p class="exam-muted">考试期间不显示正误，完成50题后统一交卷。</p><div class="exam-history-actions"><button class="btn-outline primary" type="button" onclick="startExam()">开始考试</button><button class="btn-outline" type="button" onclick="examShowHistory()">考试记录</button></div>') + '</div>';
         return;
     }
-    const ex = examSession, q = ex.paper[ex.index], userAns = ex.answers[q.id];
+    const ex = examCurrentView(), q = ex.paper[ex.index], userAns = ex.answers[q.id];
     const answered = ex.paper.filter(q => examHasAnswer(ex.answers[q.id])).length;
     const submitted = ex.submitted;
     const summary = submitted ? examSummary(ex) : null;
@@ -4395,7 +4498,12 @@ function renderExam() {
     }).join('');
     let header = '<div class="exam-toolbar"><div><strong>' + (submitted ? '考试结果' : '马原模拟考试') +
         '</strong><span class="exam-muted">' + (submitted ? ' · 已提交' : ' · 已答 ' + answered + ' / ' + EXAM_SIZE) + '</span></div>' +
-        '<button class="btn-outline" type="button" onclick="startExam()">' + (submitted ? '再考一次' : '重新抽题') + '</button></div>';
+        '<div class="exam-toolbar-actions">' + (examScreen === 'review'
+            ? '<button class="btn-outline" type="button" onclick="examShowHistory()">返回考试记录</button>'
+            : '<button class="btn-outline" type="button" onclick="examShowHistory()">考试记录</button><button class="btn-outline" type="button" onclick="startExam()">' +
+                (submitted ? '再考一次' : '重新抽题') + '</button>') + '</div></div>' +
+        (examScreen === 'review' ? '<p class="exam-muted">' + escapeHtml(examDateLabel(ex)) + '</p>' : '') +
+        (examHistoryNotice ? '<p class="exam-history-warning">' + escapeHtml(examHistoryNotice) + '</p>' : '');
     if (submitted) {
         header += '<div class="exam-result"><div class="exam-score"><strong>' + summary.correct + '</strong><span> / 50 题正确 · ' +
             (summary.correct * 2) + '%</span></div><div class="exam-type-stats">' + summary.byType.map(t =>
@@ -4438,20 +4546,21 @@ function renderExam() {
 }
 
 function examSelectByIndex(i) {
-    if (!examSession || examSession.submitted) return;
+    if (examScreen !== 'current' || !examSession || examSession.submitted) return;
     const q = examSession.paper[examSession.index];
     const val = q.type === 'judge' ? ['正确', '错误'][i] : q.options[i] && q.options[i].label;
     if (val) examSelect(val);
 }
 function examKeydown(e) {
-    if (!examSession) return;
+    const ex = examCurrentView();
+    if (!ex || examScreen === 'history') return;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault();
-        examJump(examSession.index + (e.key === 'ArrowLeft' ? -1 : 1));
+        examJump(ex.index + (e.key === 'ArrowLeft' ? -1 : 1));
     } else if (e.key.toLowerCase() === 'g') {
         e.preventDefault();
         document.getElementById('examSheet')?.scrollIntoView({ block: 'nearest' });
-    } else if (!examSession.submitted) {
+    } else if (!ex.submitted) {
         const index = ['a','b','c','d','e'].indexOf(e.key.toLowerCase());
         const numeric = ['1','2','3','4','5'].indexOf(e.key);
         if (index >= 0 || numeric >= 0) {
