@@ -60,6 +60,7 @@ jobs:
             await page.waitForFunction(()=>!sqAuthBusy&&document.getElementById('accountMessage').textContent!=='处理中…');
             assert.equal(await page.evaluate(()=>sqContext),null);
 
+            await page.evaluate(()=>closeAccountModal());
             await page.locator('#modeStudyBtn').click();
             await page.waitForFunction(()=>state.chapters.length===8&&state.viewQuestions.length>0);
             const chapter3=await page.evaluate(()=>state.chapters[3]);
