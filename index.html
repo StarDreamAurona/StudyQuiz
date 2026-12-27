@@ -1591,7 +1591,7 @@ footer .container {
 <script src="account-sync.js?v=20261227-resume"></script>
 
 <script>
-const DATA_VERSION = '20261226g';
+const DATA_VERSION = '20261227-dedup';
 const SUBJECTS = {
     Ma:  { name: '马原',   title: '马原刷题',   file: 'data/Ma.json',  storageKey: 'ma_quiz_wrong_book_v1' },
     Xi:  { name: '习概',   title: '习概刷题',   file: 'data/Xi.json',  storageKey: 'xi_quiz_wrong_book_v1' },
@@ -1640,7 +1640,73 @@ function accountSummaryText() {
     const exams=Object.keys(quizReadObject(EXAM_ARCHIVE_KEY)).length;
     return currentSubjectInfo().name+'：已学 '+studied+' 题 · 已练 '+practiced+' 题 · 错题 '+wrong+' 道；马原考试 '+exams+' 次';
 }
+
+// The public Ma bank tells us exactly which former IDs are equivalent.
+// Migrate once per actual record, including cloud rows pulled after the bank loaded.
+// Keep a legacy detailed answer when changed distractors cannot be mapped faithfully.
+function migrateMaDuplicateRecords(){
+    if(state.subject!=='Ma'||!state.maAliases||!Object.keys(state.maAliases).length||sqContext?.initialPull)return;
+    const keys=[STUDIED_KEY,PRACTICE_RECORDS_KEY,ANSWER_HISTORY_KEY,SUBJECTS.Ma.storageKey];
+    const data=Object.fromEntries(keys.map(k=>[k,quizReadObject(k)]));
+    const before=Object.fromEntries(keys.map(k=>[k,JSON.stringify(data[k])]));
+    const studied=data[STUDIED_KEY].Ma||(data[STUDIED_KEY].Ma={});
+    const practice=data[PRACTICE_RECORDS_KEY].Ma||(data[PRACTICE_RECORDS_KEY].Ma={});
+    const history=data[ANSWER_HISTORY_KEY].Ma||(data[ANSWER_HISTORY_KEY].Ma={});
+    const wrong=data[SUBJECTS.Ma.storageKey];
+    const sameAnswer=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.slice().sort().join('|')===b.slice().sort().join('|');
+    for(const [from,alias] of Object.entries(state.maAliases)){
+        const to=alias.to,target=state.questionMap[to];if(!target)continue;
+        if(studied[from]){
+            if(!studied[to]||Number(studied[from].viewedAt||Infinity)<Number(studied[to].viewedAt||Infinity))studied[to]=studied[from];
+            delete studied[from];
+        }
+        const old=practice[from],current=practice[to];
+        const oldHistory=history[from];
+        const newer=old&&(!current||Number(old.answeredAt||0)>Number(current.answeredAt||0));
+        if(newer&&(current||history[to]===undefined||oldHistory!==undefined)){
+            let userAns=null,faithful=false;
+            if(alias.type==='judge'){userAns=old.userAns;faithful=userAns==='正确'||userAns==='错误';}
+            else if(Array.isArray(old.userAns)){
+                if(old.correct===true){userAns=target.answers.slice();faithful=true;}
+                else if(old.userAns.every(v=>alias.labels[v])){
+                    const mapped=old.userAns.map(v=>alias.labels[v]);
+                    if(!sameAnswer(mapped,target.answers)){userAns=mapped;faithful=true;}
+                }
+            }
+            if(old.correct===true||old.correct===false){
+                practice[to]={...old,userAns,...(!faithful?{originalQuestionId:from}:{})};
+                history[to]=old.correct?1:0;
+                if(faithful)delete practice[from];
+            }
+        }else if(old&&current&&Number(old.answeredAt||0)<=Number(current.answeredAt||0)&&current.originalQuestionId!==from){
+            // Canonical answer was recorded more recently; avoid overwriting it.
+            // Keep the old detailed choice for archival purposes.
+        }
+        if(history[to]===undefined&&(oldHistory===0||oldHistory===1))history[to]=oldHistory;
+        if(oldHistory!==undefined)delete history[from];
+        if(wrong[from]){
+            const previous=wrong[to], source=wrong[from];
+            let lastWrong=String(source.lastWrong||'');
+            if(alias.type!=='judge'&&lastWrong){
+                const labels=lastWrong.split('');
+                lastWrong=labels.every(x=>alias.labels[x])?labels.map(x=>alias.labels[x]).sort().join(''):'原重复题作答：'+lastWrong;
+            }
+            const incoming={...source,lastWrong};
+            const recent=!previous||Number(incoming.updatedAt||0)>Number(previous.updatedAt||0)?incoming:previous;
+            wrong[to]={...recent,count:(Number(previous?.count)||0)+(Number(source.count)||1)};
+            delete wrong[from];
+        }
+    }
+    for(const k of keys){
+        // Don't create empty data buckets or generate a new sync record unnecessarily.
+        if(k!==SUBJECTS.Ma.storageKey&&!Object.keys(data[k].Ma||{}).length)delete data[k].Ma;
+        const next=JSON.stringify(data[k]);
+        if(next!==before[k])try{quizStorage.setItem(k,next);}catch(e){console.warn('重复题记录迁移失败',e);}
+    }
+}
+
 function refreshAccountData(resetProgress) {
+    migrateMaDuplicateRecords();
     loadWrongBookFromStorage();
     loadHistoryFromStorage();
     const savedAnswers=quizPracticeRecords(state.subject);
@@ -1691,6 +1757,7 @@ const state = {
     chapters: [],
     allQuestions: [],
     questionMap: {},
+    maAliases: {},
     viewQuestions: [],
     index: 0,
     answers: {},
@@ -2140,11 +2207,27 @@ function chapterProgressKey(mode,chapter,filter='all'){
 }
 function quizIndexForPosition(list,pos){
     if(!pos||!list.length)return 0;
+    const aliases=state.subject==='Ma'?state.maAliases:{};
+    const retired=aliases[pos.questionId];
     if(pos.questionId){
-        const idx=list.findIndex(q=>q.id===pos.questionId);
+        const idx=list.findIndex(q=>q.id===(retired?.to||pos.questionId));
         if(idx>=0)return idx;
     }
-    return Math.max(0,Math.min(Math.floor(Number(pos.index)||0),list.length-1));
+    let index=Math.floor(Number(pos.index)||0);
+    if(!pos.questionId||retired){
+        // Old numeric checkpoints and checkpoints on removed cross-chapter questions
+        // retain their approximate place in the original chapter, not an unrelated chapter.
+        const global=pos.chapter==='all';
+        const oneType=list.every(q=>q.type===list[0].type);
+        const field=global?'globalIndex':oneType?'typeIndex':'index';
+        const applicable=Object.values(aliases).filter(a=>global||(a.chapter===list[0].chapter&&(!oneType||a.type===list[0].type)));
+        if(retired&&Number.isInteger(retired[field]))index=retired[field];
+        const exact=applicable.find(a=>a[field]===index);
+        const target=exact?list.findIndex(q=>q.id===exact.to):-1;
+        if(target>=0)return target;
+        index-=applicable.filter(a=>a[field]<index).length;
+    }
+    return Math.max(0,Math.min(index,list.length-1));
 }
 function quizSavedChapterIndex(code,mode,chapter,filter,list) {
     const map=quizReadObject(CHAPTER_PROGRESS_KEY)[code]||{};
@@ -2154,7 +2237,8 @@ function quizSavedChapterIndex(code,mode,chapter,filter,list) {
     if(!all||all.chapter!==chapter)return 0;
     if(filter==='all')return quizIndexForPosition(list,all);
     const id=all.questionId||state.allQuestions.filter(q=>q.chapter===chapter)[Number(all.index)||0]?.id;
-    return Math.max(0,list.findIndex(q=>q.id===id));
+    const resolved=state.maAliases[id]?.to||id;
+    return Math.max(0,list.findIndex(q=>q.id===resolved));
 }
 function saveSubjectProgress() {
     const code=state.subject,chapter=state.chapter,q=state.viewQuestions[state.index];
@@ -2285,7 +2369,7 @@ function switchSubject(code, isInit) {
     state.chapter = '';
     state.typeFilter = 'all';
     state.mode=loadLastQuizMode(code);
-    state.allQuestions=[];state.chapters=[];state.viewQuestions=[];state.questionMap={};state.index=0;
+    state.allQuestions=[];state.chapters=[];state.viewQuestions=[];state.questionMap={};state.maAliases={};state.index=0;
     state.wbChapter = 'all';
     state.wbPracticing = false;
     state.answers = {};
@@ -2334,12 +2418,15 @@ function finishLoad(data) {
     state.chapters = chapters;
     state.questionMap = {};
     questions.forEach(q => { state.questionMap[q.id] = q; });
+    state.maAliases=state.subject==='Ma'?(data.duplicateAliases||{}):{};
+    migrateMaDuplicateRecords();
+    loadWrongBookFromStorage();loadHistoryFromStorage();
     state.answers = quizPracticeRecords(state.subject);
     resetEggTrackers();
 
     let changed = false;
     Object.keys(state.wrongBook).forEach(id => {
-        if (!state.questionMap[id]) {
+        if (!state.questionMap[id] && !state.maAliases[id]) {
             delete state.wrongBook[id];
             changed = true;
         }
@@ -4424,6 +4511,7 @@ const EXAM_STORAGE_KEY = 'study_quiz_ma_exam_v1';
 let examReadySubject = null;
 let examLoadFailed = false;
 let examSession = null;
+let examRestorePending=null, examRestoreFailure=null;
 
 const EXAM_ARCHIVE_KEY = 'study_quiz_ma_exam_history_v1';
 let examScreen = 'current';
@@ -4447,7 +4535,7 @@ function examArchive(ex) {
         const hist = examReadHistory();
         if (hist[ex.id]) return true;
         const record = {
-            id: ex.id, subject: 'Ma', version: DATA_VERSION,
+            id: ex.id, subject: 'Ma', version: ex.version||DATA_VERSION,
             startedAt: ex.startedAt || null, submittedAt: ex.submittedAt || null,
             ids: ex.paper.map(q => q.id),
             answers: ex.answers, summary: examSummary(ex)
@@ -4541,7 +4629,7 @@ function examSave() {
     if (!examSession) return;
     try {
         quizStorage.setItem(EXAM_STORAGE_KEY, JSON.stringify({
-            version: DATA_VERSION,
+            version: examSession.version||DATA_VERSION,
             id: examSession.id,
             startedAt: examSession.startedAt || null,
             submittedAt: examSession.submittedAt || null,
@@ -4553,33 +4641,54 @@ function examSave() {
     } catch (e) {}
 }
 
-function examRestore() {
-    if (state.subject !== 'Ma' || examReadySubject !== 'Ma' || examSession) return;
-    try {
-        const saved = JSON.parse(quizStorage.getItem(EXAM_STORAGE_KEY) || 'null');
-        if (!saved || saved.version !== DATA_VERSION || !Array.isArray(saved.ids) ||
-            saved.ids.length !== EXAM_SIZE || new Set(saved.ids).size !== EXAM_SIZE) return;
-        const byId = new Map(state.allQuestions.map(q => [q.id, q]));
-        const paper = saved.ids.map(id => byId.get(id));
-        if (paper.some(q => !q) || EXAM_TYPES.some(t => paper.filter(q => q.type === t.key).length !== t.count)) return;
-        const answers = Object.create(null);
-        for (const q of paper) {
-            const a = saved.answers && saved.answers[q.id];
-            if (q.type === 'judge') {
-                if (a === '正确' || a === '错误') answers[q.id] = a;
-            } else if (Array.isArray(a)) {
-                const allowed = new Set(q.options.map(o => o.label));
-                const clean = [...new Set(a.filter(v => allowed.has(v)))];
-                if (q.type === 'single' && clean.length === 1 || q.type === 'multi' && clean.length) answers[q.id] = clean;
-            }
+function examRestoreFromPaper(saved,paper){
+    if(!Array.isArray(paper)||paper.length!==EXAM_SIZE||paper.some(q=>!q)||EXAM_TYPES.some(t=>paper.filter(q=>q.type===t.key).length!==t.count))return false;
+    const answers=Object.create(null);
+    for(const q of paper){
+        const a=saved.answers&&saved.answers[q.id];
+        if(q.type==='judge'){
+            if(a==='正确'||a==='错误')answers[q.id]=a;
+        }else if(Array.isArray(a)){
+            const allowed=new Set(q.options.map(o=>o.label));
+            const clean=[...new Set(a.filter(v=>allowed.has(v)))];
+            if(q.type==='single'&&clean.length===1||q.type==='multi'&&clean.length)answers[q.id]=clean;
         }
-        const index = Number.isInteger(saved.index) ? Math.max(0, Math.min(EXAM_SIZE - 1, saved.index)) : 0;
-        examSession = { id: saved.id || quizRecordId(), startedAt: saved.startedAt || null, submittedAt: saved.submittedAt || null,
-            paper, answers, index, submitted: saved.submitted === true && paper.every(q => examHasAnswer(answers[q.id])) };
-        if (examSession.submitted) examArchive(examSession);
-        if (!saved.id) examSave();
-    } catch (e) {}
+    }
+    const index=Number.isInteger(saved.index)?Math.max(0,Math.min(EXAM_SIZE-1,saved.index)):0;
+    examSession={id:saved.id||quizRecordId(),version:saved.version,startedAt:saved.startedAt||null,submittedAt:saved.submittedAt||null,paper,answers,index,
+        submitted:saved.submitted===true&&paper.every(q=>examHasAnswer(answers[q.id]))};
+    if(examSession.submitted)examArchive(examSession);
+    if(!saved.id)examSave();
+    return true;
 }
+function examRestore(){
+    if(state.subject!=='Ma'||examReadySubject!=='Ma'||examSession)return false;
+    try{
+        const raw=quizStorage.getItem(EXAM_STORAGE_KEY)||'null',saved=JSON.parse(raw);
+        if(!saved||!Array.isArray(saved.ids)||saved.ids.length!==EXAM_SIZE||new Set(saved.ids).size!==EXAM_SIZE||!saved.version)return false;
+        if(saved.version===DATA_VERSION){
+            const byId=new Map(state.allQuestions.map(q=>[q.id,q]));
+            examRestoreFromPaper(saved,saved.ids.map(id=>byId.get(id)));
+            return false;
+        }
+        const ctx=sqContext;
+        if(examRestoreFailure?.raw===raw&&examRestoreFailure.ctx===ctx)return false;
+        if(examRestorePending?.raw===raw&&examRestorePending.ctx===ctx)return true;
+        const pending={raw,ctx};examRestorePending=pending;
+        examPaperFromRecord(saved).then(paper=>{
+            if(examRestorePending!==pending||sqContext!==ctx||quizStorage.getItem(EXAM_STORAGE_KEY)!==raw||state.subject!=='Ma')return;
+            if(!examSession&&!examRestoreFromPaper(saved,paper))throw Error('历史试卷格式不正确');
+        }).catch(e=>{
+            if(examRestorePending===pending&&sqContext===ctx)examRestoreFailure=pending;
+        }).finally(()=>{
+            if(examRestorePending!==pending)return;
+            examRestorePending=null;
+            if(sqContext===ctx&&state.page==='exam'&&state.subject==='Ma')renderExam();
+        });
+        return true;
+    }catch(e){return false;}
+}
+function retryExamRestore(){examRestoreFailure=null;renderExam();}
 
 function enterExam() {
     if (state.subject !== 'Ma') return;
@@ -4593,7 +4702,8 @@ function startExam() {
     try {
         examScreen = 'current';
         examReviewSession = null;
-        examSession = { id: quizRecordId(), startedAt: Date.now(), submittedAt: null, paper: buildExamPaper(state.allQuestions), answers: Object.create(null), index: 0, submitted: false };
+        examRestoreFailure=null;
+        examSession = { id: quizRecordId(), version: DATA_VERSION, startedAt: Date.now(), submittedAt: null, paper: buildExamPaper(state.allQuestions), answers: Object.create(null), index: 0, submitted: false };
         examSave();
         renderExam();
     } catch (e) {
@@ -4654,8 +4764,14 @@ function renderExam() {
         root.innerHTML = '<div class="empty-box"><h3>' + (examLoadFailed ? '题库加载失败，请刷新重试' : '加载题库中…') + '</h3></div>';
         return;
     }
-    examRestore();
+    const restoring=examRestore();
     if (examScreen === 'history') { renderExamHistory(root); return; }
+    if(!examCurrentView()&&restoring){
+        root.innerHTML='<div class="exam-intro"><h2>正在恢复原题库版本的试卷…</h2><button class="btn-outline" onclick="examShowHistory()">考试记录</button></div>';return;
+    }
+    if(!examCurrentView()&&examRestoreFailure&&examRestoreFailure.raw===quizStorage.getItem(EXAM_STORAGE_KEY)&&examRestoreFailure.ctx===sqContext){
+        root.innerHTML='<div class="exam-intro"><h2>暂时无法恢复原试卷</h2><p>已保存的作答仍保留，请联网重试。</p><div class="exam-history-actions"><button class="btn-outline" onclick="retryExamRestore()">重试</button><button class="btn-outline" onclick="examShowHistory()">考试记录</button></div></div>';return;
+    }
     if (!examCurrentView()) {
         const info = examBankInfo(state.allQuestions);
         root.innerHTML = '<div class="exam-intro"><h2>马原模拟考试</h2><p class="exam-muted">全部章节分层随机抽取 · 共50题</p>' +
