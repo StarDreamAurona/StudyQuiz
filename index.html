@@ -1591,7 +1591,7 @@ footer .container {
 <script src="account-sync.js?v=20261227-resume"></script>
 
 <script>
-const DATA_VERSION = '20261227-dedup';
+const DATA_VERSION = '20261228-audit';
 const SUBJECTS = {
     Ma:  { name: '马原',   title: '马原刷题',   file: 'data/Ma.json',  storageKey: 'ma_quiz_wrong_book_v1' },
     Xi:  { name: '习概',   title: '习概刷题',   file: 'data/Xi.json',  storageKey: 'xi_quiz_wrong_book_v1' },
@@ -1705,8 +1705,49 @@ function migrateMaDuplicateRecords(){
     }
 }
 
+// Re-evaluate only the latest recorded answer for questions whose answer key was corrected.
+// Archived exams keep their original bank version and scores; do not rewrite them.
+function regradeMaCorrectedPractice(){
+    if(state.subject!=='Ma'||sqContext?.initialPull)return;
+    const correctedIds=['m0415','m0852'];
+    const records=quizReadObject(PRACTICE_RECORDS_KEY),history=quizReadObject(ANSWER_HISTORY_KEY);
+    const practice=records.Ma;
+    if(!practice)return;
+    const wrong=quizReadObject(SUBJECTS.Ma.storageKey);
+    let practiceChanged=false,historyChanged=false,wrongChanged=false;
+    for(const id of correctedIds){
+        const q=state.questionMap[id],rec=practice[id];
+        if(!q||!rec||rec.originalQuestionId||typeof rec.correct!=='boolean')continue;
+        // No guessing if an older record does not contain its original submitted choice.
+        if(q.type==='judge'?!['正确','错误'].includes(rec.userAns):
+            !Array.isArray(rec.userAns)||!rec.userAns.length||rec.userAns.some(a=>!q.options.some(o=>o.label===a)))continue;
+        const checked={userAns:rec.userAns,correct:null};
+        evaluateAnswer(q,checked);
+        if(checked.correct===rec.correct)continue;
+        practice[id]={...rec,correct:checked.correct};
+        practiceChanged=true;
+        if(!history.Ma)history.Ma={};
+        history.Ma[id]=checked.correct?1:0;
+        historyChanged=true;
+        if(!checked.correct){
+            // A newly recognized error belongs in the wrongbook. Do not double-count a
+            // matching entry that may already have been synchronized from another device.
+            const answer=formatUserAnswer(q,rec.userAns),prev=wrong[id];
+            if(!prev||prev.lastWrong!==answer){
+                wrong[id]={count:(Number(prev?.count)||0)+1,lastWrong:answer,updatedAt:Date.now()};
+                wrongChanged=true;
+            }
+        }
+        // Earlier wrongbook entries may come from other attempts; preserve their history.
+    }
+    if(practiceChanged)quizStorage.setItem(PRACTICE_RECORDS_KEY,JSON.stringify(records));
+    if(historyChanged)quizStorage.setItem(ANSWER_HISTORY_KEY,JSON.stringify(history));
+    if(wrongChanged)quizStorage.setItem(SUBJECTS.Ma.storageKey,JSON.stringify(wrong));
+}
+
 function refreshAccountData(resetProgress) {
     migrateMaDuplicateRecords();
+    regradeMaCorrectedPractice();
     loadWrongBookFromStorage();
     loadHistoryFromStorage();
     const savedAnswers=quizPracticeRecords(state.subject);
@@ -2420,6 +2461,7 @@ function finishLoad(data) {
     questions.forEach(q => { state.questionMap[q.id] = q; });
     state.maAliases=state.subject==='Ma'?(data.duplicateAliases||{}):{};
     migrateMaDuplicateRecords();
+    regradeMaCorrectedPractice();
     loadWrongBookFromStorage();loadHistoryFromStorage();
     state.answers = quizPracticeRecords(state.subject);
     resetEggTrackers();
