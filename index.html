@@ -1341,6 +1341,18 @@ footer .container {
 .exam-history-score { text-align:right; font-size:19px; font-weight:600; white-space:nowrap; }
 .exam-history-score small { font-size:12px; color:var(--muted); font-weight:400; }
 .exam-history-warning { font-size:13px; color:var(--err-ink); margin:8px 0; }
+
+/* 账号登录 */
+#accountModal [hidden] { display:none !important; }
+.account-fields { display:flex; flex-direction:column; gap:9px; margin:10px 0 14px; }
+.account-fields label { display:flex; flex-direction:column; gap:4px; color:var(--muted); font-size:12px; }
+.account-fields input { padding:9px 10px; width:100%; font-size:14px; background:var(--control); border:1px solid var(--border-strong); border-radius:5px; }
+.account-fields input:focus { outline:1px solid var(--accent); outline-offset:1px; }
+.account-actions { display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; }
+.account-message { font-size:13px; line-height:1.6; color:var(--muted); margin-top:10px; overflow-wrap:anywhere; }
+.account-summary { color:var(--muted); font-size:13px; line-height:1.7; margin:12px 0; }
+#accountEmailLabel { font-weight:600; overflow-wrap:anywhere; }
+#accountSyncStatus { color:var(--muted); font-size:12px; line-height:1.5; margin-top:9px; overflow-wrap:anywhere; }
 </style>
 </head>
 <body>
@@ -1353,7 +1365,7 @@ footer .container {
                 <span class="picker-caret" aria-hidden="true"></span>
             </button>
             <nav class="nav-links" aria-label="导航切换">
-                <button type="button" class="nav-link-btn" id="topSyncBtn" onclick="openSyncModal()">云备份</button>
+                <button type="button" class="nav-link-btn" id="topSyncBtn" onclick="openAccountModal()">登录</button>
                 <button type="button" class="nav-link-btn active" id="modePracticeBtn" onclick="setMode('practice')">练习</button>
                 <button type="button" class="nav-link-btn" id="modeStudyBtn" onclick="setMode('study')">学习</button>
                 <button type="button" class="nav-link-btn" id="modeExamBtn" onclick="enterExam()" hidden>考试</button>
@@ -1396,7 +1408,7 @@ footer .container {
                     </button>
                     <div class="wb-actions">
                         <button type="button" class="btn-outline primary" id="wbPracticeToggleBtn" onclick="toggleWrongBookPractice()">重刷</button>
-                        <button type="button" class="btn-outline" id="wbSyncBtn" onclick="openSyncModal()">云备份</button>
+                        <button type="button" class="btn-outline" id="wbSyncBtn" onclick="openAccountModal()">账号同步</button>
                         <button type="button" class="btn-outline danger" id="wbClearAllBtn" onclick="clearAllWrongBook()">清空</button>
                     </div>
                 </div>
@@ -1549,6 +1561,36 @@ footer .container {
     </div>
 </div>
 
+
+<div id="accountModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="accountTitle" onclick="if(event.target===this)closeAccountModal()">
+    <div class="modal-card">
+        <div class="modal-head">
+            <div class="modal-title" id="accountTitle">账号与同步</div>
+            <button type="button" class="modal-close" aria-label="关闭" onclick="closeAccountModal()">×</button>
+        </div>
+        <div id="accountGuest">
+            <p class="account-message">登录后跨设备同步学习、练习、错题本和每次考试记录。</p>
+            <form onsubmit="event.preventDefault();sqAuthAction('login')">
+                <div class="account-fields">
+                    <label>邮箱<input type="email" id="accountEmail" autocomplete="email" required placeholder="请输入邮箱"></label>
+                    <label>密码<input type="password" id="accountPassword" autocomplete="current-password" required placeholder="请输入密码"></label>
+                </div>
+                <label class="checkbox-label"><input type="checkbox" id="accountImportGuest" checked>首次登录合并本机游客记录</label>
+                <div class="account-actions"><button type="button" class="btn-outline" onclick="sqAuthAction('signup')">注册</button><button type="submit" class="btn-outline primary">登录</button></div>
+            </form>
+        </div>
+        <div id="accountSigned" hidden>
+            <p id="accountEmailLabel"></p>
+            <div id="accountSummary" class="account-summary"></div>
+            <div class="account-actions"><button type="button" class="btn-outline" onclick="sqLogout()">退出登录</button><button type="button" class="btn-outline primary" onclick="sqSync()">立即同步</button></div>
+        </div>
+        <div id="accountSyncStatus" role="status"></div><div id="accountMessage" class="account-message" role="status"></div>
+    </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="account-config.js"></script>
+<script src="account-sync.js"></script>
+
 <script>
 const DATA_VERSION = '20261226g';
 const SUBJECTS = {
@@ -1562,6 +1604,60 @@ const LAST_SUBJECT_KEY = 'study_quiz_last_subject_v1';
 const VISITOR_ID_KEY = 'study_quiz_vid_v1';
 const PROGRESS_STORAGE_KEY = 'study_quiz_progress_v1';
 const ANSWER_HISTORY_KEY = 'study_quiz_history_v1';
+const MODE_PROGRESS_KEY = 'study_quiz_mode_progress_v1';
+const PRACTICE_RECORDS_KEY = 'study_quiz_practice_answers_v1';
+const STUDIED_KEY = 'study_quiz_studied_v1';
+function quizReadObject(key) {
+    try { const data=JSON.parse(quizStorage.getItem(key)||'{}');return data&&typeof data==='object'&&!Array.isArray(data)?data:{}; } catch(e){return {};}
+}
+function quizPracticeRecords(code) {
+    const result=quizReadObject(PRACTICE_RECORDS_KEY)[code];
+    return result&&typeof result==='object'?result:{};
+}
+function quizSavePracticeRecord(q,rec,context) {
+    try {
+        const all=quizReadObject(PRACTICE_RECORDS_KEY);
+        if(!all[state.subject])all[state.subject]={};
+        all[state.subject][q.id]={userAns:rec.userAns,correct:rec.correct,answeredAt:Date.now(),context};
+        quizStorage.setItem(PRACTICE_RECORDS_KEY,JSON.stringify(all));
+    }catch(e){console.warn('保存练习记录失败',e);}
+}
+function quizMarkStudied(q) {
+    try {
+        const all=quizReadObject(STUDIED_KEY);
+        if(!all[state.subject])all[state.subject]={};
+        if(all[state.subject][q.id])return;
+        all[state.subject][q.id]={viewedAt:Date.now()};
+        quizStorage.setItem(STUDIED_KEY,JSON.stringify(all));
+    }catch(e){}
+}
+function accountSummaryText() {
+    const code=state.subject;
+    const studied=Object.keys(quizReadObject(STUDIED_KEY)[code]||{}).length;
+    const practiced=Object.keys(quizReadObject(ANSWER_HISTORY_KEY)[code]||{}).length;
+    const wrong=Object.keys(quizReadObject(currentSubjectInfo().storageKey)).length;
+    const exams=Object.keys(quizReadObject(EXAM_ARCHIVE_KEY)).length;
+    return currentSubjectInfo().name+'：已学 '+studied+' 题 · 已练 '+practiced+' 题 · 错题 '+wrong+' 道；马原考试 '+exams+' 次';
+}
+function refreshAccountData(resetProgress) {
+    loadWrongBookFromStorage();
+    loadHistoryFromStorage();
+    const savedAnswers=quizPracticeRecords(state.subject);
+    if(!resetProgress)for(const [qid,rec] of Object.entries(state.answers))if(rec&&rec.correct===null)savedAnswers[qid]=rec;
+    state.answers=savedAnswers;
+    if(resetProgress){
+        state.wbAnswers={};state.wbPracticing=false;state.typeFilter='all';
+        examScreen='current';examReviewSession=null;
+    }
+    examSession=null;
+    if(examReadySubject!==state.subject||!state.allQuestions.length)return;
+    if(state.page==='quiz'){
+        if(resetProgress){const pos=resolveMigratedProgress(state.subject,state.allQuestions,state.chapters);state.chapter=pos.chapter;applyFilter(pos.index);}
+        else renderQuestion();
+    }else if(state.page==='exam')renderExam();
+    else if(state.page==='wrongbook')renderWrongBook();
+    const summary=document.getElementById('accountSummary');if(summary)summary.textContent=accountSummaryText();
+}
 const FEEDBACK_SEEN_KEY = 'study_quiz_feedback_seen_v3';
 const SYNC_CODE_KEY = 'study_quiz_sync_code_v1';
 const THEME_KEY = 'study_quiz_theme_v1';
@@ -1573,10 +1669,10 @@ const MILESTONE_1000_KEY = 'study_quiz_m1000_seen_v1';
 
 function getVisitorId() {
     try {
-        let id = localStorage.getItem(VISITOR_ID_KEY);
+        let id = quizStorage.getItem(VISITOR_ID_KEY);
         if (!id) {
             id = 'v_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-            localStorage.setItem(VISITOR_ID_KEY, id);
+            quizStorage.setItem(VISITOR_ID_KEY, id);
         }
         return id;
     } catch (e) {
@@ -1980,7 +2076,7 @@ function closeSheetModal() {
 function loadWrongBookFromStorage() {
     state.wrongBook = {};
     try {
-        const raw = localStorage.getItem(currentSubjectInfo().storageKey);
+        const raw = quizStorage.getItem(currentSubjectInfo().storageKey);
         if (raw) {
             const parsed = JSON.parse(raw);
             if (parsed && typeof parsed === 'object') state.wrongBook = parsed;
@@ -1992,7 +2088,7 @@ function loadWrongBookFromStorage() {
 
 function saveWrongBookToStorage() {
     try {
-        localStorage.setItem(currentSubjectInfo().storageKey, JSON.stringify(state.wrongBook));
+        quizStorage.setItem(currentSubjectInfo().storageKey, JSON.stringify(state.wrongBook));
     } catch (e) {
         console.warn('保存错题本失败', e);
     }
@@ -2001,7 +2097,7 @@ function saveWrongBookToStorage() {
 function loadHistoryFromStorage() {
     state.history = {};
     try {
-        const raw = localStorage.getItem(ANSWER_HISTORY_KEY);
+        const raw = quizStorage.getItem(ANSWER_HISTORY_KEY);
         if (raw) {
             const all = JSON.parse(raw);
             if (all && typeof all === 'object' && all[state.subject] && typeof all[state.subject] === 'object') {
@@ -2013,11 +2109,11 @@ function loadHistoryFromStorage() {
 
 function saveHistoryToStorage() {
     try {
-        const raw = localStorage.getItem(ANSWER_HISTORY_KEY);
+        const raw = quizStorage.getItem(ANSWER_HISTORY_KEY);
         const all = raw ? JSON.parse(raw) : {};
         const safeAll = (all && typeof all === 'object') ? all : {};
         safeAll[state.subject] = state.history;
-        localStorage.setItem(ANSWER_HISTORY_KEY, JSON.stringify(safeAll));
+        quizStorage.setItem(ANSWER_HISTORY_KEY, JSON.stringify(safeAll));
     } catch (e) {}
 }
 
@@ -2032,7 +2128,10 @@ function getQuizQuestionStatus(qId) {
 
 function loadSubjectProgress(code) {
     try {
-        const raw = localStorage.getItem(PROGRESS_STORAGE_KEY);
+        const modes=quizReadObject(MODE_PROGRESS_KEY);
+        const modePos=modes[code]&&modes[code][state.mode];
+        if(modePos&&typeof modePos==='object')return modePos;
+        const raw = quizStorage.getItem(PROGRESS_STORAGE_KEY);
         if (!raw) return null;
         const all = JSON.parse(raw);
         return (all && typeof all === 'object' && all[code]) ? all[code] : null;
@@ -2047,11 +2146,15 @@ function saveSubjectProgress(code, chapter, index) {
     const idx = typeof index === 'number' ? index : state.index;
     if (!ch) return;
     try {
-        const raw = localStorage.getItem(PROGRESS_STORAGE_KEY);
+        const raw = quizStorage.getItem(PROGRESS_STORAGE_KEY);
         const all = raw ? JSON.parse(raw) : {};
         const safeAll = (all && typeof all === 'object') ? all : {};
         safeAll[subCode] = { chapter: ch, index: idx };
-        localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(safeAll));
+        quizStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(safeAll));
+        const modes=quizReadObject(MODE_PROGRESS_KEY);
+        if(!modes[subCode])modes[subCode]={};
+        modes[subCode][state.mode]={chapter:ch,index:idx};
+        quizStorage.setItem(MODE_PROGRESS_KEY,JSON.stringify(modes));
     } catch (e) {}
 }
 
@@ -2122,7 +2225,7 @@ function resolveInitialSubject() {
         if (s && SUBJECTS[s]) return s;
     } catch (e) {}
     try {
-        const saved = localStorage.getItem(LAST_SUBJECT_KEY);
+        const saved = quizStorage.getItem(LAST_SUBJECT_KEY);
         if (saved && SUBJECTS[saved]) return saved;
     } catch (e) {}
     return 'Xi';
@@ -2134,7 +2237,7 @@ function switchSubject(code, isInit) {
     examReadySubject = null;
     examLoadFailed = false;
     trackEvent(isInit ? 'page_view' : 'subject_switch', code, '');
-    try { localStorage.setItem(LAST_SUBJECT_KEY, code); } catch (e) {}
+    try { quizStorage.setItem(LAST_SUBJECT_KEY, code); } catch (e) {}
     try {
         const url = new URL(window.location.href);
         url.searchParams.set('s', code);
@@ -2197,7 +2300,7 @@ function finishLoad(data) {
     state.chapters = chapters;
     state.questionMap = {};
     questions.forEach(q => { state.questionMap[q.id] = q; });
-    state.answers = {};
+    state.answers = quizPracticeRecords(state.subject);
     resetEggTrackers();
 
     let changed = false;
@@ -2230,8 +2333,17 @@ function updateActionButtons() {
 }
 
 function setMode(mode) {
+    const previousMode=state.mode;
+    if(state.page==='quiz'&&state.typeFilter==='all'&&state.viewQuestions.length)saveSubjectProgress();
     const enteringStudy = mode === 'study' && (state.mode !== 'study' || state.page !== 'quiz');
     state.mode = mode;
+    if (previousMode!==mode&&examReadySubject===state.subject&&state.allQuestions.length) {
+        const saved=quizReadObject(MODE_PROGRESS_KEY)[state.subject]?.[mode];
+        if(saved){
+            state.typeFilter='all';const pos=resolveMigratedProgress(state.subject,state.allQuestions,state.chapters);
+            state.chapter=pos.chapter;applyFilter(pos.index);
+        }
+    }
     if (enteringStudy) {
         trackEvent('study_mode', state.subject, '');
     }
@@ -2417,6 +2529,7 @@ function renderQuestion() {
     }
     const q = state.viewQuestions[state.index];
     renderNumMeta('quiz');
+    if(state.page==='quiz'&&state.mode==='study')quizMarkStudied(q);
     const record = state.answers[q.id] || { userAns: null, correct: null };
     card.innerHTML = renderQuestionBodyHtml(q, record, state.mode, 'quiz');
     updateChapterTriggerLabel();
@@ -2499,7 +2612,7 @@ let milestoneRafId = null;
 
 function loadTotalAnswerCount() {
     try {
-        totalAnswerCount = Math.max(0, parseInt(localStorage.getItem(TOTAL_ANS_KEY) || '0', 10) || 0);
+        totalAnswerCount = Math.max(0, parseInt(quizStorage.getItem(TOTAL_ANS_KEY) || '0', 10) || 0);
     } catch (e) {
         totalAnswerCount = 0;
     }
@@ -2507,7 +2620,7 @@ function loadTotalAnswerCount() {
 
 function saveTotalAnswerCount(n) {
     totalAnswerCount = Math.max(0, Number(n) || 0);
-    try { localStorage.setItem(TOTAL_ANS_KEY, String(totalAnswerCount)); } catch (e) {}
+    try { quizStorage.setItem(TOTAL_ANS_KEY, String(totalAnswerCount)); } catch (e) {}
 }
 
 async function syncServerAnswerCount() {
@@ -2527,11 +2640,11 @@ async function syncServerAnswerCount() {
 }
 
 function hasSeenMilestone(key) {
-    try { return localStorage.getItem(key) === '1'; } catch (e) { return false; }
+    try { return quizStorage.getItem(key) === '1'; } catch (e) { return false; }
 }
 
 function markMilestoneSeen(key) {
-    try { localStorage.setItem(key, '1'); } catch (e) {}
+    try { quizStorage.setItem(key, '1'); } catch (e) {}
 }
 
 function clearMilestoneFx() {
@@ -3030,7 +3143,7 @@ function recordVisitStats() {
     if (visitStatsCache && visitStatsCache.lastDate === today) return visitStatsCache;
     let data = { lastDate: today, streakDays: 1, todaySubjects: [] };
     try {
-        const raw = localStorage.getItem(VISIT_STATS_KEY);
+        const raw = quizStorage.getItem(VISIT_STATS_KEY);
         if (raw) {
             const prev = JSON.parse(raw);
             if (prev && typeof prev.lastDate === 'string') {
@@ -3056,7 +3169,7 @@ function recordVisitStats() {
                 }
             }
         }
-        localStorage.setItem(VISIT_STATS_KEY, JSON.stringify(data));
+        quizStorage.setItem(VISIT_STATS_KEY, JSON.stringify(data));
     } catch (e) {}
     visitStatsCache = data;
     return data;
@@ -3068,7 +3181,7 @@ function recordTodaySubject(code) {
     if (!Array.isArray(visit.todaySubjects)) visit.todaySubjects = [];
     if (!visit.todaySubjects.includes(code)) {
         visit.todaySubjects.push(code);
-        try { localStorage.setItem(VISIT_STATS_KEY, JSON.stringify(visit)); } catch (e) {}
+        try { quizStorage.setItem(VISIT_STATS_KEY, JSON.stringify(visit)); } catch (e) {}
     }
 }
 
@@ -3219,6 +3332,7 @@ function submitAnswer() {
     }
 
     state.answers[q.id] = rec;
+    quizSavePracticeRecord(q,rec,'practice');
     state.history[q.id] = rec.correct === true ? 1 : 0;
     saveHistoryToStorage();
     recordTodaySubject(state.subject);
@@ -3545,6 +3659,7 @@ function wbSubmitAnswer() {
     if (!evaluateAnswer(q, rec, 'wbFillInput')) return;
 
     state.wbAnswers[q.id] = rec;
+    quizSavePracticeRecord(q,rec,'wrongbook');
     state.history[q.id] = rec.correct === true ? 1 : 0;
     saveHistoryToStorage();
     recordTodaySubject(state.subject);
@@ -3633,7 +3748,7 @@ function openFeedbackModal() {
 function closeFeedbackModal() {
     const modal = document.getElementById('feedbackModal');
     if (modal) modal.classList.remove('open');
-    try { localStorage.setItem(getAnnSeenKey(), '1'); } catch (e) {}
+    try { quizStorage.setItem(getAnnSeenKey(), '1'); } catch (e) {}
 }
 
 function copyContactQq() {
@@ -3684,7 +3799,7 @@ async function submitFeedback() {
         if (!res.ok) throw new Error('HTTP ' + res.status);
         if (input) input.value = '';
         if (status) { status.textContent = '提交成功，感谢你的反馈！'; status.className = 'modal-status ok'; }
-        try { localStorage.setItem(getAnnSeenKey(), '1'); } catch (e) {}
+        try { quizStorage.setItem(getAnnSeenKey(), '1'); } catch (e) {}
         setTimeout(() => closeFeedbackModal(), 1000);
     } catch (e) {
         if (status) { status.textContent = '提交失败，请稍后重试或直接加微信：starAlphaGarder'; status.className = 'modal-status err'; }
@@ -3695,11 +3810,11 @@ async function submitFeedback() {
 
 /* ===== 云备份与恢复弹窗 ===== */
 function getSavedSyncCode() {
-    try { return localStorage.getItem(SYNC_CODE_KEY) || ''; } catch (e) { return ''; }
+    try { return quizStorage.getItem(SYNC_CODE_KEY) || ''; } catch (e) { return ''; }
 }
 
 function setSavedSyncCode(code) {
-    try { localStorage.setItem(SYNC_CODE_KEY, code); } catch (e) {}
+    try { quizStorage.setItem(SYNC_CODE_KEY, code); } catch (e) {}
     renderSyncCodeBox();
 }
 
@@ -3777,7 +3892,7 @@ function collectAllBackupData() {
     const wrongBooks = {};
     Object.keys(SUBJECTS).forEach(code => {
         try {
-            const raw = localStorage.getItem(SUBJECTS[code].storageKey);
+            const raw = quizStorage.getItem(SUBJECTS[code].storageKey);
             if (raw) {
                 const parsed = JSON.parse(raw);
                 if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
@@ -3788,12 +3903,12 @@ function collectAllBackupData() {
     });
     let progress = {};
     try {
-        const rawP = localStorage.getItem(PROGRESS_STORAGE_KEY);
+        const rawP = quizStorage.getItem(PROGRESS_STORAGE_KEY);
         if (rawP) progress = JSON.parse(rawP) || {};
     } catch (e) {}
     let history = {};
     try {
-        const rawH = localStorage.getItem(ANSWER_HISTORY_KEY);
+        const rawH = quizStorage.getItem(ANSWER_HISTORY_KEY);
         if (rawH) history = JSON.parse(rawH) || {};
     } catch (e) {}
     return { wrongBooks, progress, history };
@@ -3808,7 +3923,7 @@ function applyBackupData(data) {
         if (!incoming || typeof incoming !== 'object') return;
         let current = {};
         try {
-            const raw = localStorage.getItem(SUBJECTS[code].storageKey);
+            const raw = quizStorage.getItem(SUBJECTS[code].storageKey);
             if (raw) current = JSON.parse(raw) || {};
         } catch (e) {}
         Object.keys(incoming).forEach(qid => {
@@ -3825,25 +3940,25 @@ function applyBackupData(data) {
                 };
             }
         });
-        try { localStorage.setItem(SUBJECTS[code].storageKey, JSON.stringify(current)); } catch (e) {}
+        try { quizStorage.setItem(SUBJECTS[code].storageKey, JSON.stringify(current)); } catch (e) {}
     });
 
     if (data.progress && typeof data.progress === 'object') {
         let curP = {};
         try {
-            const rawP = localStorage.getItem(PROGRESS_STORAGE_KEY);
+            const rawP = quizStorage.getItem(PROGRESS_STORAGE_KEY);
             if (rawP) curP = JSON.parse(rawP) || {};
         } catch (e) {}
         Object.keys(data.progress).forEach(code => {
             if (data.progress[code]) curP[code] = data.progress[code];
         });
-        try { localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(curP)); } catch (e) {}
+        try { quizStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(curP)); } catch (e) {}
     }
 
     if (data.history && typeof data.history === 'object') {
         let curH = {};
         try {
-            const rawH = localStorage.getItem(ANSWER_HISTORY_KEY);
+            const rawH = quizStorage.getItem(ANSWER_HISTORY_KEY);
             if (rawH) curH = JSON.parse(rawH) || {};
         } catch (e) {}
         Object.keys(data.history).forEach(code => {
@@ -3856,7 +3971,7 @@ function applyBackupData(data) {
                 }
             });
         });
-        try { localStorage.setItem(ANSWER_HISTORY_KEY, JSON.stringify(curH)); } catch (e) {}
+        try { quizStorage.setItem(ANSWER_HISTORY_KEY, JSON.stringify(curH)); } catch (e) {}
     }
 
     loadWrongBookFromStorage();
@@ -3961,7 +4076,7 @@ function updateThemeToggleBtn() {
 function toggleTheme() {
     const next = isCurrentlyDark() ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', next);
-    try { localStorage.setItem(THEME_KEY, next); } catch (e) {}
+    try { quizStorage.setItem(THEME_KEY, next); } catch (e) {}
     if (!themeEggLocked) {
         const now = Date.now();
         themeClickTimes.push(now);
@@ -4042,7 +4157,7 @@ async function checkDirectNotice() {
 }
 
 function hasOpenModal() {
-    const ids = ['sheetModal', 'pickerModal', 'noticeModal', 'feedbackModal', 'syncModal'];
+    const ids = ['sheetModal', 'pickerModal', 'noticeModal', 'feedbackModal', 'syncModal','accountModal'];
     return ids.some(id => {
         const el = document.getElementById(id);
         return el && el.classList.contains('open');
@@ -4080,6 +4195,8 @@ function attachSwipeNav(elId, onPrev, onNext) {
 
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+        const am=document.getElementById('accountModal');
+        if(am&&am.classList.contains('open')){closeAccountModal();return;}
         if (milestoneActiveKind) { exitMilestoneShow(); return; }
         const sm = document.getElementById('sheetModal');
         if (sm && sm.classList.contains('open')) { closeSheetModal(); return; }
@@ -4283,7 +4400,7 @@ function quizRecordId() {
 }
 function examReadHistory() {
     try {
-        const raw = JSON.parse(localStorage.getItem(EXAM_ARCHIVE_KEY) || '{}');
+        const raw = JSON.parse(quizStorage.getItem(EXAM_ARCHIVE_KEY) || '{}');
         return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
     } catch (e) { return {}; }
 }
@@ -4303,7 +4420,7 @@ function examArchive(ex) {
             answers: ex.answers, summary: examSummary(ex)
         };
         hist[record.id] = record;
-        localStorage.setItem(EXAM_ARCHIVE_KEY, JSON.stringify(hist));
+        quizStorage.setItem(EXAM_ARCHIVE_KEY, JSON.stringify(hist));
         examHistoryNotice = '';
         return true;
     } catch (e) {
@@ -4356,7 +4473,7 @@ function examCurrentView() { return examScreen === 'review' ? examReviewSession 
 function examSave() {
     if (!examSession) return;
     try {
-        localStorage.setItem(EXAM_STORAGE_KEY, JSON.stringify({
+        quizStorage.setItem(EXAM_STORAGE_KEY, JSON.stringify({
             version: DATA_VERSION,
             id: examSession.id,
             startedAt: examSession.startedAt || null,
@@ -4372,7 +4489,7 @@ function examSave() {
 function examRestore() {
     if (state.subject !== 'Ma' || examReadySubject !== 'Ma' || examSession) return;
     try {
-        const saved = JSON.parse(localStorage.getItem(EXAM_STORAGE_KEY) || 'null');
+        const saved = JSON.parse(quizStorage.getItem(EXAM_STORAGE_KEY) || 'null');
         if (!saved || saved.version !== DATA_VERSION || !Array.isArray(saved.ids) ||
             saved.ids.length !== EXAM_SIZE || new Set(saved.ids).size !== EXAM_SIZE) return;
         const byId = new Map(state.allQuestions.map(q => [q.id, q]));
@@ -4579,6 +4696,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     printConsoleEasterEgg();
     syncServerAnswerCount();
     switchSubject(resolveInitialSubject(), true);
+    sqInit();
     try {
         const params = new URLSearchParams(window.location.search);
         const syncCode = params.get('sync');
@@ -4587,7 +4705,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             restoreByCode(syncCode, true);
         } else {
             const [hasNotice] = await Promise.all([checkDirectNotice(), loadAnnouncement()]);
-            if (!hasNotice && !localStorage.getItem(getAnnSeenKey())) {
+            if (!hasNotice && !quizStorage.getItem(getAnnSeenKey())) {
                 setTimeout(openFeedbackModal, 350);
             }
         }
