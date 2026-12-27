@@ -2,7 +2,7 @@
 const SQ_SYNC_SHAPES = Object.freeze({
     ma_quiz_wrong_book_v1:1, xi_quiz_wrong_book_v1:1, jin_quiz_wrong_book_v1:1,
     si_quiz_wrong_book_v1:1, mao_quiz_wrong_book_v1:1,
-    study_quiz_progress_v1:1, study_quiz_mode_progress_v1:2,
+    study_quiz_progress_v1:1, study_quiz_mode_progress_v1:2, study_quiz_chapter_progress_v1:2,
     study_quiz_history_v1:2, study_quiz_practice_answers_v1:2, study_quiz_studied_v1:2,
     study_quiz_ma_exam_v1:0, study_quiz_ma_exam_history_v1:1
 });
@@ -186,15 +186,16 @@ async function sqSync(forceFull=false){
             let changed=await sqPull(ctx,forceFull||ctx.initialPull===true);
             if(ctx.wantImport){ctx.wantImport=false;changed=sqImportGuest(ctx)||changed;await sqFlush(ctx);}
             if(sqContext===ctx){
-                if((changed||ctx.initialPull)&&typeof refreshAccountData==='function')refreshAccountData(ctx.initialPull===true);
+                const initial=ctx.initialPull===true;
                 ctx.initialPull=false;
+                if((changed||initial)&&typeof refreshAccountData==='function')refreshAccountData(initial);
                 sqSetStatus(Object.keys(ctx.meta.pending).length?'有新记录等待同步':'已同步 · '+new Date().toLocaleTimeString('zh-CN',{hour12:false}));
             }
             return true;
         }catch(e){
             if(sqContext===ctx){sqSetStatus('同步未完成，本机记录保留：'+(e.message||'网络异常'));console.warn('StudyQuiz sync',e);}
             return false;
-        }finally{ctx.running=null;}
+        }finally{ctx.running=null;if(sqContext===ctx&&Object.keys(ctx.meta.pending).length&&(sqStatus.startsWith('已同步')||sqStatus.startsWith('有新记录')))sqSchedule();}
     })();
     return ctx.running;
 }
@@ -294,6 +295,8 @@ async function sqInit(){
         await sqActivate(data.session);
         window.addEventListener('online',()=>sqSync());
         window.addEventListener('focus',()=>sqSync());
+        document.addEventListener('visibilitychange',()=>{if(sqContext)sqSync();});
+        window.addEventListener('pagehide',()=>{if(sqContext)sqSync();});
         setInterval(()=>{if(sqContext&&document.visibilityState!=='hidden')sqSync();},30000);
     }catch(e){sqSetStatus('账号服务连接失败，请稍后重试');console.warn('StudyQuiz account',e);}
 }
