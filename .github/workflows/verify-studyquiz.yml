@@ -120,6 +120,45 @@ jobs:
             assert.equal(await mobile.evaluate(()=>state.index),11);
             assert.equal(await mobile.evaluate(()=>getQuizQuestionStatus(state.viewQuestions[state.index].id)),true);
             await mobile.close();
+            const migration=await browser.newPage({viewport:{width:390,height:844}});
+            migration.on('pageerror',error=>errors.push(error.message));
+            await migration.goto('http://127.0.0.1:8030/?s=Ma');
+            await migration.waitForFunction(()=>state.allQuestions.length===882&&examReadySubject==='Ma');
+            await migration.evaluate(()=>{
+              quizStorage.setItem(STUDIED_KEY,JSON.stringify({Ma:{m0047:{viewedAt:100}}}));
+              quizStorage.setItem(PRACTICE_RECORDS_KEY,JSON.stringify({Ma:{m0047:{userAns:'正确',correct:false,answeredAt:100},m0338:{userAns:['C'],correct:true,answeredAt:101}}}));
+              quizStorage.setItem(ANSWER_HISTORY_KEY,JSON.stringify({Ma:{m0047:0,m0338:1}}));
+              quizStorage.setItem(SUBJECTS.Ma.storageKey,JSON.stringify({m0047:{count:2,lastWrong:'正确',updatedAt:100},m0043:{count:1,lastWrong:'正确',updatedAt:90}}));
+              migrateMaDuplicateRecords();loadHistoryFromStorage();loadWrongBookFromStorage();state.answers=quizPracticeRecords('Ma');
+            });
+            assert.equal(await migration.evaluate(()=>!!quizStudiedRecords().m0043),true);
+            assert.equal(await migration.evaluate(()=>getQuizQuestionStatus('m0043')),false);
+            assert.equal(await migration.evaluate(()=>state.wrongBook.m0043.count),3);
+            assert.equal(await migration.evaluate(()=>state.wrongBook.m0047),undefined);
+            assert.equal(await migration.evaluate(()=>getQuizQuestionStatus('m0324')),true);
+            assert.deepEqual(await migration.evaluate(()=>state.answers.m0324.userAns),['A']);
+            const oldVersion=await migration.evaluate(async()=>{
+              const old=await(await fetch('data/exam-versions/20261226g.json')).json();
+              if(old.questions.length!==966)throw Error('Original exam bank changed');
+              const ids=new Set(state.allQuestions.map(q=>q.id));
+              if(Object.keys(state.maAliases).length!==84||state.allQuestions.some(q=>JSON.stringify(q)!==JSON.stringify(old.questions.find(o=>o.id===q.id))))throw Error('Retained question changed');
+              let paper;for(let i=0;i<100;i++){paper=buildExamPaper(old.questions);if(paper.some(q=>!ids.has(q.id)))break;}
+              if(!paper.some(q=>!ids.has(q.id)))throw Error('No retired question in legacy paper');
+              const q=paper[0],answer=q.type==='judge'?q.answers[0]:q.answers.slice();
+              quizStorage.setItem(EXAM_STORAGE_KEY,JSON.stringify({version:'20261226g',id:'old-qa-test',startedAt:10,ids:paper.map(q=>q.id),answers:{[q.id]:answer},index:7,submitted:false}));
+              examSession=null;return {id:q.id,answer,paper:paper.map(q=>q.id)};
+            });
+            await migration.locator('#modeExamBtn').click();
+            await migration.waitForFunction(()=>examSession?.version==='20261226g');
+            assert.equal(await migration.evaluate(()=>examSession.index),7);
+            assert.deepEqual(await migration.evaluate(id=>examSession.answers[id],oldVersion.id),oldVersion.answer);
+            assert.deepEqual(await migration.evaluate(()=>examSession.paper.map(q=>q.id)),oldVersion.paper);
+            await migration.evaluate(()=>{for(let i=0;i<50;i++){examJump(i);const q=examSession.paper[i];examSession.answers[q.id]=q.type==='judge'?q.answers[0]:q.answers.slice();}examSubmit();});
+            assert.equal(await migration.evaluate(()=>examReadHistory()['old-qa-test'].version),'20261226g');
+            assert.equal(await migration.evaluate(()=>examReadHistory()['old-qa-test'].summary.correct),50);
+            await migration.close();
+            console.log('PASS: 882-question deduplicated bank, original IDs, old progress/answer/wrongbook migration, old-version exam continuation and archive.');
+
             console.log('PASS: independent chapter/mode checkpoints, study grid, practice result, cross-browser sync-row import.');
             assert.deepEqual(errors,[]);
             console.log('PASS: mobile UI, 50-question exam, compact archive, historical review, Auth endpoint, unauthenticated access, login error handling.');
