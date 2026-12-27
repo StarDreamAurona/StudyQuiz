@@ -5,7 +5,7 @@
     <img alt="StudyQuiz" src="assets/title-light.svg" width="200" />
   </picture>
 
-  <p>西南交通大学公共思政课刷题工具 · 个人学习版</p>
+  <p>西南交通大学公共思政课刷题工具</p>
 
   <a href="https://stardreamaurona.github.io/StudyQuiz/?s=Ma">
     <img alt="在线刷题" src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E8%AE%BF%E9%97%AE_%C2%B7_study.b1ank.cn-18181b?style=for-the-badge" />
