@@ -28,10 +28,17 @@ jobs:
           const page = await browser.newPage({viewport:{width:390,height:844}});
           const errors=[];page.on('pageerror',error=>errors.push(error.message));
           try{
+            await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+            const checkCopy=async(pg,selector,question)=>{
+              const exact=await pg.evaluate(question);
+              await pg.locator(selector).click();
+              await pg.waitForFunction(expected=>navigator.clipboard.readText().then(text=>text===expected),exact);
+            };
             await page.goto('http://127.0.0.1:8030/?s=Ma');
             await page.locator('#modeExamBtn').waitFor({state:'visible'});
             await page.locator('#modeExamBtn').click();
             await page.getByRole('button',{name:'开始考试'}).click();
+            await checkCopy(page,'#examContent .question-copy-row button',()=>examCurrentView().paper[examCurrentView().index].question);
             const paper=await page.evaluate(()=>examSession.paper.map(q=>({id:q.id,type:q.type,chapter:q.chapter})));
             assert.equal(paper.length,50);assert.equal(new Set(paper.map(q=>q.id)).size,50);
             assert.deepEqual(['single','multi','judge'].map(t=>paper.filter(q=>q.type===t).length),[30,10,10]);
@@ -44,6 +51,7 @@ jobs:
             await page.getByRole('button',{name:'考试记录',exact:true}).click();
             await page.locator('.exam-history-item').first().click();
             await page.getByRole('button',{name:'返回考试记录'}).waitFor();
+            await checkCopy(page,'#examContent .question-copy-row button',()=>examCurrentView().paper[examCurrentView().index].question);
             const hist=await page.evaluate(()=>examHistoryList());
             assert.equal(hist.length,1);assert.equal(hist[0].ids.length,50);assert.ok(!hist[0].paper);
             await page.waitForFunction(()=>typeof sqClient!=='undefined'&&!!sqClient,{timeout:20000});
@@ -68,6 +76,10 @@ jobs:
             await chooseChapter(page,3);
             await page.evaluate(()=>commitInlineJump('quiz','34'));
             const studyQ=await page.evaluate(()=>state.viewQuestions[33].id);
+            await checkCopy(page,'#questionCard .question-copy-row button',()=>state.viewQuestions[state.index].question);
+            assert.equal(await page.evaluate(id=>getQuizQuestionStatus(id),studyQ),null);
+            const geometry=await page.evaluate(()=>({bottom:document.querySelector('#questionCard .question-copy-row').getBoundingClientRect().bottom,line:document.querySelector('#quizPage .pager-foot').getBoundingClientRect().top}));
+            assert.ok(geometry.bottom<=geometry.line&&geometry.line-geometry.bottom<40,'copy control must appear above the divider');
             assert.equal(await page.evaluate(()=>state.index),33);
             assert.equal(await page.evaluate(id=>!!quizStudiedRecords()[id],studyQ),true);
             assert.equal(await page.evaluate(()=>!!quizStudiedRecords()[state.viewQuestions[32].id]),false);
@@ -82,6 +94,9 @@ jobs:
             await page.locator('#modePracticeBtn').click();
             assert.equal(await page.evaluate(()=>state.index),0);
             await page.evaluate(()=>commitInlineJump('quiz','12'));
+            const practiceQ=await page.evaluate(()=>state.viewQuestions[state.index].id);
+            assert.equal(await page.evaluate(id=>!!quizStudiedRecords()[id],practiceQ),false);
+            await checkCopy(page,'#questionCard .question-copy-row button',()=>state.viewQuestions[state.index].question);
             await page.evaluate(()=>{
               const q=state.viewQuestions[state.index];
               if(q.type==='multi'){for(const a of q.answers)onSelectOption(a);submitAnswer();}
@@ -89,6 +104,10 @@ jobs:
               else throw Error('Unexpected question type');
             });
             assert.equal(await page.evaluate(()=>getQuizQuestionStatus(state.viewQuestions[state.index].id)),true);
+            assert.equal(await page.evaluate(id=>!!quizStudiedRecords()[id],practiceQ),true);
+            await page.locator('#quizNumText .num-total-btn').click();
+            assert.ok(await page.locator('#sheetGrid .qgrid-cell').nth(11).evaluate(el=>el.classList.contains('is-ok')&&el.classList.contains('is-studied')));
+            await page.evaluate(()=>closeSheetModal());
             await page.locator('#modeStudyBtn').click();
             assert.equal(await page.evaluate(()=>state.index),33);
             const rows=await page.evaluate(()=>{
@@ -119,6 +138,7 @@ jobs:
             await mobile.locator('#modePracticeBtn').click();
             assert.equal(await mobile.evaluate(()=>state.index),11);
             assert.equal(await mobile.evaluate(()=>getQuizQuestionStatus(state.viewQuestions[state.index].id)),true);
+            assert.equal(await mobile.evaluate(()=>!!quizStudiedRecords()[state.viewQuestions[state.index].id]),true);
             await mobile.close();
             const migration=await browser.newPage({viewport:{width:390,height:844}});
             migration.on('pageerror',error=>errors.push(error.message));
@@ -136,6 +156,13 @@ jobs:
             assert.equal(await migration.evaluate(()=>state.wrongBook.m0043.count),3);
             assert.equal(await migration.evaluate(()=>state.wrongBook.m0047),undefined);
             assert.equal(await migration.evaluate(()=>getQuizQuestionStatus('m0324')),true);
+            assert.equal(await migration.evaluate(()=>!!quizStudiedRecords().m0324),true);
+            await migration.context().grantPermissions(['clipboard-read','clipboard-write']);
+            await migration.locator('#tabWrongBook').click();
+            await checkCopy(migration,'#wbListArea .question-copy-row button',()=>state.wbViewQuestions[0].question);
+            await migration.locator('#wbPracticeToggleBtn').click();
+            await checkCopy(migration,'#wbQuestionCard .question-copy-row button',()=>state.wbViewQuestions[state.wbIndex].question);
+            await migration.locator('#modePracticeBtn').click();
             assert.deepEqual(await migration.evaluate(()=>state.answers.m0324.userAns),['A']);
             await migration.evaluate(()=>{
               const ma=quizReadObject(PRACTICE_RECORDS_KEY);ma.Ma.m0852={userAns:'错误',correct:false,answeredAt:100};ma.Ma.m0415={userAns:['A','B','C','D','E'],correct:true,answeredAt:101};
