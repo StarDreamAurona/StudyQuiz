@@ -175,6 +175,36 @@ jobs:
             console.log('PASS: 882-question deduplicated bank, original IDs, old progress/answer/wrongbook migration, old-version exam continuation and archive.');
 
             console.log('PASS: independent chapter/mode checkpoints, study grid, practice result, cross-browser sync-row import.');
+            // Real anonymous RPC permissions (invalid visitor means no row is written).
+            const ping=await page.request.post(config.url+'/rest/v1/rpc/studyquiz_analytics_ping',{headers,data:{p_visitor:null,p_subject:'Ma',p_mode:'study',p_view:false}});
+            assert.ok(ping.ok(),'Anonymous analytics ingestion returned '+ping.status());
+            const denied=await page.request.post(config.url+'/rest/v1/rpc/studyquiz_analytics_dashboard',{headers,data:{}});
+            assert.ok([401,403].includes(denied.status()),'Anonymous analytics read exposed');
+            // Visual/interaction test with an isolated auth/API mock; SQL tests cover actual authorization.
+            const admin=await browser.newPage({viewport:{width:390,height:844}});
+            admin.on('pageerror',error=>errors.push(error.message));
+            await admin.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0',route=>route.fulfill({contentType:'application/javascript',body:`
+              window.supabase={createClient:()=>{let session=null;return {
+                auth:{onAuthStateChange(){},getSession:async()=>({data:{session}}),
+                  signInWithPassword:async({email})=>({data:{session:session={user:{id:email}}}}),
+                  signOut:async()=>{session=null;return {error:null};}},
+                rpc:async()=>session?.user.id==='qa-admin@example.invalid'?{data:{generated_at:'2027-01-02T04:00:00Z',day:'2027-01-02',online:3,pv:12,uv:5,registered_users:2,courses:{Ma:{pv:12,online:3}},modes:{study:2,practice:1},trend:Array.from({length:30},(_,i)=>({day:'2027-01-02',pv:i,uv:1}))}}:{error:{code:'42501'}}
+              };}};
+            `}));
+            await admin.goto('http://127.0.0.1:8030/admin.html');
+            await admin.locator('#login').waitFor({state:'visible'});
+            await admin.locator('#email').fill('ordinary@example.invalid');await admin.locator('#password').fill('qa-test-password');
+            await admin.locator('#loginBtn').click();await admin.getByText('当前账号没有管理员权限，请使用授权账号登录。').waitFor();
+            assert.ok(await admin.locator('#dashboard').isHidden());
+            await admin.locator('#email').fill('qa-admin@example.invalid');await admin.locator('#password').fill('qa-test-password');
+            await admin.locator('#loginBtn').click();await admin.locator('#dashboard').waitFor({state:'visible'});
+            assert.equal(await admin.locator('#mOnline').innerText(),'3');
+            assert.equal(await admin.locator('#mPv').innerText(),'12');
+            assert.equal(await admin.locator('#plot .plot-col').count(),7);
+            await admin.locator('#range30').click();assert.equal(await admin.locator('#plot .plot-col').count(),30);
+            await admin.locator('#logout').click();await admin.locator('#login').waitFor({state:'visible'});
+            assert.ok(await admin.locator('#dashboard').isHidden());await admin.close();
+            console.log('PASS: HTTP anonymous RPC, protected dashboard UI, mobile layout, range switch, logout.');
             assert.deepEqual(errors,[]);
             console.log('PASS: mobile UI, 50-question exam, compact archive, historical review, Auth endpoint, unauthenticated access, login error handling.');
           }finally{await browser.close();}
