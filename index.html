@@ -478,6 +478,25 @@ button, input, textarea {
 .btn-outline.danger { color: var(--err-ink); }
 .btn-outline.danger:hover { background: var(--err-bg); border-color: var(--err-bd); }
 
+.question-copy-row {
+    display: flex;
+    justify-content: flex-end;
+    margin: 16px 0 6px;
+}
+#questionCard:has(> .question-copy-row), #wbQuestionCard:has(> .question-copy-row) {
+    position: relative;
+    padding-bottom: 34px;
+}
+#questionCard:has(> .question-copy-row) > .question-copy-row,
+#wbQuestionCard:has(> .question-copy-row) > .question-copy-row {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    margin: 0 0 6px;
+}
+.question-copy-row + .exam-pager { margin-top: 0; }
+.wb-item > .question-copy-row { margin: 0; }
+
 /* 底部极简翻页栏 */
 .pager-foot {
     margin-top: auto;
@@ -1628,7 +1647,14 @@ function quizSavePracticeRecord(q,rec,context) {
         quizStorage.setItem(PRACTICE_RECORDS_KEY,JSON.stringify(all));
     }catch(e){console.warn('保存练习记录失败',e);}
 }
-function quizStudiedRecords(code=state.subject) { return quizReadObject(STUDIED_KEY)[code]||{}; }
+function quizStudiedRecords(code=state.subject) {
+    const studied={...(quizReadObject(STUDIED_KEY)[code]||{})};
+    const history=quizReadObject(ANSWER_HISTORY_KEY)[code]||{};
+    const practice=quizPracticeRecords(code);
+    for(const [id,result] of Object.entries(history))if((result===0||result===1)&&!studied[id])studied[id]={viewedAt:practice[id]?.answeredAt||null};
+    for(const [id,rec] of Object.entries(practice))if(typeof rec?.correct==='boolean'&&!studied[id])studied[id]={viewedAt:rec.answeredAt||null};
+    return studied;
+}
 function quizMarkStudied(q) {
     try {
         const all=quizReadObject(STUDIED_KEY);
@@ -1640,7 +1666,7 @@ function quizMarkStudied(q) {
 }
 function accountSummaryText() {
     const code=state.subject;
-    const studied=Object.keys(quizReadObject(STUDIED_KEY)[code]||{}).length;
+    const studied=Object.keys(quizStudiedRecords(code)).length;
     const practiced=Object.keys(quizReadObject(ANSWER_HISTORY_KEY)[code]||{}).length;
     const wrong=Object.keys(quizReadObject(currentSubjectInfo().storageKey)).length;
     const exams=Object.keys(quizReadObject(EXAM_ARCHIVE_KEY)).length;
@@ -2537,6 +2563,30 @@ function applyFilter(restoreIndex) {
     updateNightWhisper();
 }
 
+function questionCopyRowHtml(ctx, id='') {
+    return '<div class="question-copy-row"><button type="button" class="footer-feedback-btn" data-question-id="'+escapeHtml(id)+'" onclick="copyQuestionStem(\''+ctx+'\',this.dataset.questionId)">复制题干</button></div>';
+}
+
+async function copyQuestionStem(ctx, id) {
+    const q=ctx==='exam' ? examCurrentView()?.paper[examCurrentView().index]
+        : ctx==='wb-list' ? state.questionMap[id]
+        : ctx==='wb' ? state.wbViewQuestions[state.wbIndex]
+        : state.viewQuestions[state.index];
+    if(!q||typeof q.question!=='string')return;
+    try{
+        if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(q.question);return;}
+    }catch(e){}
+    const input=document.createElement('textarea'), active=document.activeElement;
+    input.value=q.question;
+    input.setAttribute('readonly','');
+    input.style.cssText='position:fixed;left:0;top:0;opacity:0;pointer-events:none;';
+    document.body.appendChild(input);
+    input.select();
+    try{document.execCommand('copy');}catch(e){}
+    input.remove();
+    active?.focus({preventScroll:true});
+}
+
 function renderQuestionBodyHtml(q, record, mode, ctx) {
     const isStudy = mode === 'study';
     const showAnswer = isStudy || record.correct !== null;
@@ -2599,7 +2649,7 @@ function renderQuestionBodyHtml(q, record, mode, ctx) {
         html += `</div>`;
     }
 
-    return html;
+    return html+questionCopyRowHtml(ctx);
 }
 
 let inlineJumpCtx = null;
@@ -3744,6 +3794,7 @@ function renderWrongBookList(list) {
                 </div>
                 <div class="wb-stem">${escapeHtml(q.question)}</div>
                 ${optsHtml ? `<div class="wb-opts">${optsHtml}</div>` : ''}
+                ${questionCopyRowHtml('wb-list',q.id)}
                 <div class="wb-card-foot">
                     <span>正确答案：<span class="ans-ok">${escapeHtml(ansText)}</span>${lastWrong ? ` &nbsp;·&nbsp; 上次错选：<span class="ans-err">${escapeHtml(lastWrong)}</span>` : ''}</span>
                     <button type="button" class="btn-outline" style="padding:3px 9px;font-size:12px;" onclick="removeWrongFromList('${q.id}')">移出错题本</button>
@@ -4884,7 +4935,7 @@ function renderExam() {
         '<div class="q-meta-bar exam-meta"><span class="q-num">' + String(ex.index+1).padStart(2,'0') + ' / ' + EXAM_SIZE + ' · ' + typeName +
         '</span><span class="exam-chapter">' + escapeHtml(q.chapter) + '</span></div>' +
         '<div class="q-text">' + escapeHtml(q.question) + '</div><div class="options">' + selection + '</div>' +
-        (!submitted && q.type === 'multi' ? '<p class="exam-muted exam-multi-tip">可选多项，切换题目时自动保存。</p>' : '') + feedback +
+        (!submitted && q.type === 'multi' ? '<p class="exam-muted exam-multi-tip">可选多项，切换题目时自动保存。</p>' : '') + feedback + questionCopyRowHtml('exam') +
         '<div class="pager-foot exam-pager"><button class="pager-btn" type="button" onclick="examJump(' + (ex.index-1) + ')" ' +
         (ex.index === 0 ? 'disabled' : '') + '>← 上一题</button>' +
         '<button class="pager-btn" type="button" onclick="examJump(' + (ex.index+1) + ')" ' +
