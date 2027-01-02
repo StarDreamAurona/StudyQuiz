@@ -143,7 +143,7 @@ jobs:
             const migration=await browser.newPage({viewport:{width:390,height:844}});
             migration.on('pageerror',error=>errors.push(error.message));
             await migration.goto('http://127.0.0.1:8030/?s=Ma');
-            await migration.waitForFunction(()=>state.allQuestions.length===882&&examReadySubject==='Ma');
+            await migration.waitForFunction(()=>state.allQuestions.length===861&&examReadySubject==='Ma');
             await migration.evaluate(()=>{
               quizStorage.setItem(STUDIED_KEY,JSON.stringify({Ma:{m0047:{viewedAt:100}}}));
               quizStorage.setItem(PRACTICE_RECORDS_KEY,JSON.stringify({Ma:{m0047:{userAns:'正确',correct:false,answeredAt:100},m0338:{userAns:['C'],correct:true,answeredAt:101}}}));
@@ -178,12 +178,29 @@ jobs:
               const current=await(await fetch('data/exam-versions/20261228-audit.json')).json();
               return [old.questions.find(q=>q.id==='m0852').answers[0],current.questions.find(q=>q.id==='m0852').answers[0],current.questions.length,DATA_VERSION];
             });
-            assert.deepEqual(snapshots,['正确','错误',882,'20261228-audit']);
+            assert.deepEqual(snapshots,['正确','错误',882,'20270102-scope']);
+            await migration.evaluate(async()=>{
+              const before=await(await fetch('data/exam-versions/20261228-audit.json')).json();
+              const after=await(await fetch('data/exam-versions/20270102-scope.json')).json();
+              const active=await(await fetch('data/Ma.json')).json();
+              const ids=new Set(["m0019","m0103","m0127","m0145","m0147","m0154","m0174","m0216","m0221","m0225","m0237","m0255","m0265","m0341","m0351","m0380","m0397","m0403","m0411","m0412","m0574","m0908"]);
+              if(JSON.stringify(after)!==JSON.stringify(active)||JSON.stringify(active.questions)!==JSON.stringify(before.questions.filter(q=>!ids.has(q.id))))throw Error('Scope changed retained content or snapshot mismatch');
+              if(active.excludedIds.length!==ids.size||active.excludedIds.some(id=>!ids.has(id)))throw Error('Scope exclusions mismatch');
+              if(state.allQuestions.some(q=>ids.has(q.id))||Object.values(state.maAliases).some(a=>ids.has(a.to)))throw Error('Excluded item in active bank');
+              for(let i=0;i<20;i++){
+                const paper=buildExamPaper(state.allQuestions);
+                if(paper.length!==50||paper.some(q=>ids.has(q.id))||new Set(paper.map(q=>q.chapter)).size!==8||paper.filter(q=>q.type==='single').length!==30||paper.filter(q=>q.type==='multi').length!==10||paper.filter(q=>q.type==='judge').length!==10)throw Error('Scope exam invalid');
+              }
+              const wrong=quizReadObject(SUBJECTS.Ma.storageKey);wrong.m0103={count:1,updatedAt:10,lastWrong:'A'};
+              quizStorage.setItem(SUBJECTS.Ma.storageKey,JSON.stringify(wrong));
+              finishLoad(active);
+              if(!state.wrongBook.m0103||getWrongQuestionsAll().some(q=>ids.has(q.id)))throw Error('Retired wrongbook entry was exposed or destroyed');
+            });
             const oldVersion=await migration.evaluate(async()=>{
               const old=await(await fetch('data/exam-versions/20261226g.json')).json();
               if(old.questions.length!==966)throw Error('Original exam bank changed');
               const ids=new Set(state.allQuestions.map(q=>q.id));
-              if(Object.keys(state.maAliases).length!==84||state.allQuestions.some(q=>{const prev=old.questions.find(o=>o.id===q.id);return JSON.stringify({...q,answers:prev.answers})!==JSON.stringify(prev)||(!['m0415','m0852'].includes(q.id)&&JSON.stringify(q.answers)!==JSON.stringify(prev.answers));}))throw Error('Retained question changed');
+              if(Object.keys(state.maAliases).length!==83||state.allQuestions.some(q=>{const prev=old.questions.find(o=>o.id===q.id);return JSON.stringify({...q,answers:prev.answers})!==JSON.stringify(prev)||(!['m0415','m0852'].includes(q.id)&&JSON.stringify(q.answers)!==JSON.stringify(prev.answers));}))throw Error('Retained question changed');
               let paper;for(let i=0;i<100;i++){paper=buildExamPaper(old.questions);if(paper.some(q=>!ids.has(q.id)))break;}
               if(!paper.some(q=>!ids.has(q.id)))throw Error('No retired question in legacy paper');
               const q=paper[0],answer=q.type==='judge'?q.answers[0]:q.answers.slice();
@@ -199,7 +216,7 @@ jobs:
             assert.equal(await migration.evaluate(()=>examReadHistory()['old-qa-test'].version),'20261226g');
             assert.equal(await migration.evaluate(()=>examReadHistory()['old-qa-test'].summary.correct),50);
             await migration.close();
-            console.log('PASS: 882-question deduplicated bank, original IDs, old progress/answer/wrongbook migration, old-version exam continuation and archive.');
+            console.log('PASS: 861-question scoped bank, original IDs, old progress/answer/wrongbook migration, old-version exam continuation and archive.');
 
             console.log('PASS: independent chapter/mode checkpoints, study grid, practice result, cross-browser sync-row import.');
             // Real anonymous RPC permissions (invalid visitor means no row is written).

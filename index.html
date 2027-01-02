@@ -1616,7 +1616,7 @@ footer .container {
 <script src="analytics.js?v=20270102"></script>
 
 <script>
-const DATA_VERSION = '20261228-audit';
+const DATA_VERSION = '20270102-scope';
 const SUBJECTS = {
     Ma:  { name: '马原',   title: '马原刷题',   file: 'data/Ma.json',  storageKey: 'ma_quiz_wrong_book_v1' },
     Xi:  { name: '习概',   title: '习概刷题',   file: 'data/Xi.json',  storageKey: 'xi_quiz_wrong_book_v1' },
@@ -1666,9 +1666,10 @@ function quizMarkStudied(q) {
 }
 function accountSummaryText() {
     const code=state.subject;
-    const studied=Object.keys(quizStudiedRecords(code)).length;
-    const practiced=Object.keys(quizReadObject(ANSWER_HISTORY_KEY)[code]||{}).length;
-    const wrong=Object.keys(quizReadObject(currentSubjectInfo().storageKey)).length;
+    const countActive=records=>Object.keys(records).filter(id=>!state.maExcludedIds.has(id)).length;
+    const studied=countActive(quizStudiedRecords(code));
+    const practiced=countActive(quizReadObject(ANSWER_HISTORY_KEY)[code]||{});
+    const wrong=countActive(quizReadObject(currentSubjectInfo().storageKey));
     const exams=Object.keys(quizReadObject(EXAM_ARCHIVE_KEY)).length;
     return currentSubjectInfo().name+'：已学 '+studied+' 题 · 已练 '+practiced+' 题 · 错题 '+wrong+' 道；马原考试 '+exams+' 次';
 }
@@ -1831,6 +1832,7 @@ const state = {
     allQuestions: [],
     questionMap: {},
     maAliases: {},
+    maExcludedIds: new Set(),
     viewQuestions: [],
     index: 0,
     answers: {},
@@ -2442,7 +2444,7 @@ function switchSubject(code, isInit) {
     state.chapter = '';
     state.typeFilter = 'all';
     state.mode=loadLastQuizMode(code);
-    state.allQuestions=[];state.chapters=[];state.viewQuestions=[];state.questionMap={};state.maAliases={};state.index=0;
+    state.allQuestions=[];state.chapters=[];state.viewQuestions=[];state.questionMap={};state.maAliases={};state.maExcludedIds=new Set();state.index=0;
     state.wbChapter = 'all';
     state.wbPracticing = false;
     state.answers = {};
@@ -2493,6 +2495,7 @@ function finishLoad(data) {
     state.questionMap = {};
     questions.forEach(q => { state.questionMap[q.id] = q; });
     state.maAliases=state.subject==='Ma'?(data.duplicateAliases||{}):{};
+    state.maExcludedIds=new Set(state.subject==='Ma'?(data.excludedIds||[]):[]);
     migrateMaDuplicateRecords();
     regradeMaCorrectedPractice();
     loadWrongBookFromStorage();loadHistoryFromStorage();
@@ -2501,7 +2504,7 @@ function finishLoad(data) {
 
     let changed = false;
     Object.keys(state.wrongBook).forEach(id => {
-        if (!state.questionMap[id] && !state.maAliases[id]) {
+        if (!state.questionMap[id] && !state.maAliases[id] && !state.maExcludedIds.has(id)) {
             delete state.wrongBook[id];
             changed = true;
         }
