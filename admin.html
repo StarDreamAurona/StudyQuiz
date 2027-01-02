@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>StudyQuiz · 访问统计</title>
+<style>
+:root{color-scheme:light;--bg:#f5f6f8;--card:#fff;--ink:#202124;--sub:#686f7b;--line:#e5e8ed;--accent:#245f86;--fill:#dceaf3;--success:#177b53;--shadow:0 2px 10px #11182708}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#11151a;--card:#1b222b;--ink:#edf0f3;--sub:#a9b2bc;--line:#303945;--accent:#83bddf;--fill:#253d54;--success:#69d6a0;--shadow:none}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}button,input{font:inherit}button{cursor:pointer}a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}[hidden]{display:none!important}
+header{border-bottom:1px solid var(--line);background:var(--card)}.top{max-width:1160px;margin:auto;padding:20px 30px;display:flex;align-items:center;justify-content:space-between;gap:16px}.brand{font-size:19px;font-weight:750;letter-spacing:-.025em}.brand span{color:var(--sub);font-weight:500;font-size:13px;margin-left:9px}.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:9px 14px;font-weight:600}.btn.primary{background:var(--accent);color:var(--card);border-color:var(--accent)}.btn:disabled{opacity:.55;cursor:default}
+main{max-width:1160px;margin:0 auto;padding:30px}.heading{display:flex;gap:16px;justify-content:space-between;align-items:flex-end;margin-bottom:20px;flex-wrap:wrap}h1{margin:0;font-size:30px;letter-spacing:-.04em;line-height:1.25}h2{margin:0;font-size:16px;font-weight:650}p{margin:6px 0}.muted{color:var(--sub)}.status{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--sub)}.dot{width:8px;height:8px;border-radius:50%;background:var(--success);flex-shrink:0}.dot.off{background:#9ca3af}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.card{border:1px solid var(--line);background:var(--card);border-radius:13px;box-shadow:var(--shadow);padding:21px;min-width:0}.metric-label{color:var(--sub);font-size:13px}.metric-value{font-size:31px;font-weight:720;letter-spacing:-.03em;font-variant-numeric:tabular-nums;margin:9px 0 2px;line-height:1.2}.metric-value.online{color:var(--success)}.metric-note{font-size:11px;color:var(--sub)}.split{display:grid;grid-template-columns:1.25fr .85fr;gap:14px;margin-top:14px}.section-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:17px;flex-wrap:wrap}.tabs{display:flex;gap:3px;background:var(--bg);padding:3px;border-radius:8px}.tabs button{border:0;background:transparent;color:var(--sub);padding:5px 9px;border-radius:6px;font-size:12px}.tabs button.active{background:var(--card);color:var(--ink);box-shadow:var(--shadow);font-weight:650}
+.chart-card{margin-top:14px}.plot{height:205px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(6px,1fr);gap:5px;align-items:end;border-bottom:1px solid var(--line);padding:0 3px 0}.plot-col{height:100%;min-width:0;display:flex;align-items:flex-end;justify-content:center;gap:2px;position:relative}.bar{width:38%;min-height:0;border-radius:4px 4px 0 0;background:var(--accent)}.bar.uv{background:var(--fill);border:1px solid var(--accent);border-bottom:0}.chart-labels{display:flex;justify-content:space-between;font-size:11px;color:var(--sub);margin-top:7px}.legend{display:flex;gap:18px;font-size:12px;color:var(--sub);margin-top:13px;flex-wrap:wrap}.legend i{width:10px;height:10px;display:inline-block;margin-right:5px;border-radius:2px;background:var(--accent)}.legend i.uv{background:var(--fill);border:1px solid var(--accent)}
+table{border-collapse:collapse;width:100%;font-size:13px}th{text-align:left;color:var(--sub);font-weight:500;font-size:12px}td,th{padding:11px 0;border-bottom:1px solid var(--line)}tr:last-child td{border-bottom:0}.num{text-align:right;font-variant-numeric:tabular-nums}.course-name{font-weight:600;min-width:75px}.track{height:7px;background:var(--bg);border-radius:8px;overflow:hidden;margin-right:12px}.track span{display:block;height:100%;background:var(--accent);border-radius:8px}.mode-item{display:grid;grid-template-columns:70px 1fr 32px;gap:10px;align-items:center;margin:18px 0}.mode-item .num{font-weight:650}.notes{margin-top:17px;color:var(--sub);font-size:12px}.login{max-width:410px;margin:60px auto;padding:28px}.login h1{font-size:24px}.login label{display:block;margin:17px 0 6px;font-size:13px;font-weight:600}.login input{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:11px}.login button{width:100%;margin-top:16px}.message{min-height:20px;color:var(--sub);font-size:13px;margin-top:12px;overflow-wrap:anywhere}.error{color:#c54b49}.loading{padding:24px;text-align:center;color:var(--sub)}
+@media(max-width:760px){main{padding:19px}.top{padding:15px 19px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.split{grid-template-columns:1fr}.card{padding:17px}.metric-value{font-size:27px}.plot{height:170px}.brand span{display:none}.login{margin-top:30px}.heading h1{font-size:26px}}@media(max-width:360px){main{padding:12px}.card{padding:13px}.top{padding:12px}.metric-value{font-size:23px}}
+</style>
+</head>
+<body>
+<header><div class="top"><div class="brand">StudyQuiz<span>站点管理</span></div><div class="actions"><a href="./?s=Ma">返回刷题</a><button id="logout" class="btn" hidden>退出后台</button></div></div></header>
+<main>
+<section id="loading" class="loading" aria-live="polite">正在连接统计服务…</section>
+<section class="card login" id="login" hidden>
+<h1>管理后台</h1><p class="muted">使用已授权的 StudyQuiz 账号登录。</p>
+<form id="loginForm"><label for="email">邮箱</label><input type="email" id="email" autocomplete="username" required><label for="password">密码</label><input type="password" id="password" autocomplete="current-password" required><button id="loginBtn" class="btn primary" type="submit">登录</button></form><p class="message" id="loginMessage" aria-live="polite"></p>
+</section>
+<section id="dashboard" hidden>
+<div class="heading"><div><h1>访问概览</h1><p class="muted" id="dateLabel">北京时间</p></div><div class="actions"><div class="status"><span class="dot" id="statusDot"></span><span id="refreshStatus" aria-live="polite">正在更新</span></div><button class="btn" id="refresh">刷新</button></div></div>
+<div class="cards">
+<div class="card"><div class="metric-label">实时在线</div><div class="metric-value online" id="mOnline">—</div><div class="metric-note">最近2分钟活跃浏览器</div></div>
+<div class="card"><div class="metric-label">今日访问量（PV）</div><div class="metric-value" id="mPv">—</div><div class="metric-note">页面打开及课程切换</div></div>
+<div class="card"><div class="metric-label">今日独立访客（UV）</div><div class="metric-value" id="mUv">—</div><div class="metric-note">按每日匿名浏览器编号统计</div></div>
+<div class="card"><div class="metric-label">已验证账号</div><div class="metric-value" id="mUsers">—</div><div class="metric-note">注册用户累计数</div></div>
+</div>
+<section class="card chart-card"><div class="section-head"><h2>访问趋势</h2><div class="tabs" aria-label="趋势时间范围"><button id="range7" class="active" aria-pressed="true">近7天</button><button id="range30" aria-pressed="false">近30天</button></div></div><div class="plot" id="plot" role="img" aria-label="访问趋势"></div><div class="chart-labels"><span id="startDate"></span><span id="endDate"></span></div><div class="legend"><span><i></i>页面访问量（PV）</span><span><i class="uv"></i>独立访客（UV）</span><span id="rangeTotal"></span></div></section>
+<div class="split"><section class="card"><div class="section-head"><h2>各课程访问情况</h2><span class="muted">今日</span></div><table><thead><tr><th>课程</th><th></th><th class="num">访问量</th><th class="num">在线</th></tr></thead><tbody id="courseRows"></tbody></table></section>
+<section class="card"><div class="section-head"><h2>当前在线模式</h2><span class="muted">实时</span></div><div id="modeRows"></div></section></div>
+<p class="notes">每15秒刷新（页面可见时）。统计为近似值，受浏览器隐私设置、离线及多设备影响；不会收集 IP、账号身份、题目或作答信息。匿名访问记录按日轮换，保留最近30天，并在有新访问时清理过期记录。</p>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0"></script><script src="account-config.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const num=x=>Math.max(0,Math.trunc(Number(x)||0));
+const fmt=x=>num(x).toLocaleString('zh-CN');
+const cnTime=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+let client=null,session=null,latest=null,range=7,refreshing=false,authEpoch=0,allowed=false;
+function show(name){for(const id of ['loading','login','dashboard'])$(id).hidden=id!==name;$('logout').hidden=!session;}
+function message(msg,isError=false){$('loginMessage').textContent=msg;$('loginMessage').classList.toggle('error',isError);}
+function node(tag,cl,text){const e=document.createElement(tag);if(cl)e.className=cl;if(text!==undefined)e.textContent=text;return e;}
+function track(value,max){const e=node('div','track'),s=node('span');s.style.width=(max?Math.min(100,num(value)/max*100):0)+'%';e.append(s);return e;}
+function chart(){if(!latest)return;const days=(latest.trend||[]).slice(-range),max=Math.max(1,...days.flatMap(d=>[num(d.pv),num(d.uv)]));const plot=$('plot');plot.replaceChildren();
+for(const d of days){const col=node('div','plot-col');col.title=d.day+'：PV '+fmt(d.pv)+'，UV '+fmt(d.uv);for(const k of ['pv','uv']){const b=node('div','bar '+k);b.style.height=num(d[k])/max*100+'%';if(num(d[k])===0)b.style.visibility='hidden';col.append(b);}plot.append(col);}
+plot.setAttribute('aria-label',days.map(d=>d.day+'，PV '+fmt(d.pv)+'，UV '+fmt(d.uv)).join('；'));
+$('startDate').textContent=days[0]?.day||'';$('endDate').textContent=days.at(-1)?.day||'';$('rangeTotal').textContent='合计访问 '+fmt(days.reduce((a,d)=>a+num(d.pv),0))+' 次';
+for(const n of [7,30]){$('range'+n).classList.toggle('active',range===n);$('range'+n).setAttribute('aria-pressed',String(range===n));}}
+function render(data){latest=data;$('dateLabel').textContent=data.day+' · 北京时间';$('mOnline').textContent=fmt(data.online);$('mPv').textContent=fmt(data.pv);$('mUv').textContent=fmt(data.uv);$('mUsers').textContent=fmt(data.registered_users);const courseNames={Ma:'马原',Xi:'习概',Jin:'近代史',Si:'思政',Mao:'毛概'};const rows=$('courseRows');rows.replaceChildren();
+const ordered=Object.entries(courseNames).sort((a,b)=>num(data.courses?.[b[0]]?.pv)-num(data.courses?.[a[0]]?.pv));const max=Math.max(1,...ordered.map(([k])=>num(data.courses?.[k]?.pv)));
+for(const [key,name] of ordered){const c=data.courses?.[key]||{},tr=node('tr'),bar=node('td');bar.style.width='40%';bar.append(track(c.pv,max));tr.append(node('td','course-name',name),bar,node('td','num',fmt(c.pv)),node('td','num',fmt(c.online)));rows.append(tr);}
+const modes=$('modeRows');modes.replaceChildren();for(const [k,name] of Object.entries({study:'学习',practice:'练习',exam:'考试',wrongbook:'错题本'})){const value=num(data.modes?.[k]),r=node('div','mode-item');r.append(node('span','',name),track(value,num(data.online)),node('span','num',fmt(value)));modes.append(r);}
+chart();$('refreshStatus').textContent='已更新 '+cnTime.format(new Date(data.generated_at));$('statusDot').classList.remove('off');}
+async function refresh(){
+ if(!session||refreshing)return;refreshing=true;const epoch=authEpoch;$('refresh').disabled=true;
+ try{
+   const {data,error}=await client.rpc('studyquiz_analytics_dashboard');
+   if(epoch!==authEpoch)return;
+   if(error){if(error.code==='42501'||error.code==='PGRST301'||error.code==='PGRST303'){allowed=false;latest=null;show('login');message('当前账号没有管理员权限，请使用授权账号登录。',true);return;}throw error;}
+   if(!data||!data.generated_at)throw new Error('统计数据暂不可用');
+   allowed=true;render(data);show('dashboard');
+ }catch(e){if(epoch!==authEpoch)return;if(allowed){$('refreshStatus').textContent='更新失败，显示上次数据';$('statusDot').classList.add('off');}else{show('login');message('暂时无法读取统计，请稍后重试。',true);}}
+ finally{refreshing=false;$('refresh').disabled=false;if(epoch!==authEpoch&&session)setTimeout(refresh,0);}
+}
+async function applySession(next){const previous=session?.user?.id;session=next;if(previous!==session?.user?.id){authEpoch++;allowed=false;latest=null;show(session?'loading':'login');}else if(!session){show('login');}
+if(session)await refresh();else message('');}
+$('loginForm').addEventListener('submit',async e=>{e.preventDefault();if(!client)return;$('loginBtn').disabled=true;message('正在登录…');try{const {data,error}=await client.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});if(error)throw error;$('password').value='';await applySession(data.session);}catch{message('登录失败，请检查邮箱和密码。',true);}finally{$('loginBtn').disabled=false;}});
+$('logout').addEventListener('click',async()=>{if(!client)return;await client.auth.signOut({scope:'local'});await applySession(null);});
+$('refresh').addEventListener('click',refresh);
+$('range7').addEventListener('click',()=>{range=7;chart();});$('range30').addEventListener('click',()=>{range=30;chart();});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&allowed)refresh();});
+setInterval(()=>{if(allowed&&document.visibilityState==='visible')refresh();},15000);
+(async()=>{try{const cfg=window.STUDYQUIZ_SUPABASE;if(!window.supabase||!cfg?.url||!cfg.publishableKey)throw Error('config');client=window.supabase.createClient(cfg.url,cfg.publishableKey,{auth:{storageKey:'studyquiz-analytics-admin-auth-v1',detectSessionInUrl:false}});client.auth.onAuthStateChange((_event,s)=>{setTimeout(()=>{void applySession(s);},0);});const {data,error}=await client.auth.getSession();if(error)throw error;await applySession(data.session);}catch{show('login');message('账号服务暂不可用，请刷新重试。',true);$('loginBtn').disabled=true;}})();
+</script>
+</body>
+</html>
